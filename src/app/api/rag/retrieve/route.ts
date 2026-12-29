@@ -11,6 +11,7 @@
 
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
+import { enforceRateLimit } from "@/lib/ratelimit";
 import { retrieveDocumentContext } from "@/lib/ingestion/document-pipeline";
 
 const retrieveBodySchema = z
@@ -27,6 +28,15 @@ export async function POST(request: Request) {
 
   if (!authSession?.user?.id) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const rateLimitResponse = await enforceRateLimit(
+    request,
+    authSession.user.id,
+    "rag"
+  );
+  if (rateLimitResponse) {
+    return rateLimitResponse;
   }
 
   const parsed = retrieveBodySchema.safeParse(await request.json().catch(() => null));

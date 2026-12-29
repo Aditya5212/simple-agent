@@ -16,6 +16,7 @@
 
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
+import { enforceRateLimit } from "@/lib/ratelimit";
 import { runDocumentIngestionPipeline } from "@/lib/ingestion/document-pipeline";
 import { getIngestionQueue } from "@/lib/queues/ingestion.queue";
 import { prisma } from "@/lib/prisma";
@@ -35,6 +36,15 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (!authSession?.user?.id) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const rateLimitResponse = await enforceRateLimit(
+    request,
+    authSession.user.id,
+    "parse"
+  );
+  if (rateLimitResponse) {
+    return rateLimitResponse;
   }
 
   const { documentId } = await context.params;

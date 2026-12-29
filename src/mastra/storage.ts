@@ -1,7 +1,7 @@
 import { ModelRouterEmbeddingModel } from "@mastra/core/llm";
 import { Memory } from "@mastra/memory";
 import { PgVector, PostgresStore } from "@mastra/pg";
-import { MODEL_CATALOG, OPENAI_EMBEDDING_MODEL } from "./models";
+import { OPENAI_EMBEDDING_MODEL } from "./models";
 
 type EmbeddingInputType = "query" | "passage";
 
@@ -126,9 +126,11 @@ export async function getStorage(): Promise<StorageBundle> {
 - **Other notes**:
 `,
         },
-        generateTitle: {
-          model: MODEL_CATALOG.openaiLuna,
-        },
+        // Title generation is now handled out-of-band in src/lib/ai/generate-session-title.ts
+        // so it runs concurrently with the first reply instead of adding a blocking LLM call.
+        // generateTitle: {
+        //   model: MODEL_CATALOG.openaiLuna,
+        // },
       },
     });
 

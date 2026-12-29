@@ -56,7 +56,11 @@ import { auth, type UserType } from "@/app/(auth)/auth";
 import { entitlementsByUserType } from "@/lib/ai/entitlements";
 import { prisma } from "@/lib/prisma";
 import { ChatbotError } from "@/lib/errors";
-import { checkIpRateLimit, checkUserRateLimit } from "@/lib/ratelimit";
+import { enforceRateLimit } from "@/lib/ratelimit";
+import {
+  buildFallbackSessionTitle,
+  generateSessionTitle,
+} from "@/lib/ai/generate-session-title";
 import {
   ALLOWED_AGENT_TYPES,
   asObject,
@@ -264,13 +268,9 @@ export async function POST(req: Request) {
   const userId = authSession.user.id;
   const userType: UserType = authSession.user.type;
 
-  try {
-    await Promise.all([checkIpRateLimit(req), checkUserRateLimit(userId)]);
-  } catch (err) {
-    if (err instanceof ChatbotError) {
-      return err.toResponse();
-    }
-    throw err;
+  const rateLimitResponse = await enforceRateLimit(req, userId, "chat");
+  if (rateLimitResponse) {
+    return rateLimitResponse;
   }
 
   const bodyPromise = req.json().catch(() => null) as Promise<AgentChatRequest | null>;
@@ -278,7 +278,7 @@ export async function POST(req: Request) {
     getRecentConversationCount(userId),
     bodyPromise,
   ]);
-  if (recentCount > entitlementsByUserType[userType].maxMessagesPerHour) {
+  if (recentCount >= entitlementsByUserType[userType].maxMessagesPerHour) {
     return new ChatbotError("rate_limit:chat").toResponse();
   }
 
@@ -369,6 +369,7 @@ export async function POST(req: Request) {
       : Promise.resolve(null),
   ]);
 
+  const isFirstTurn = !existingSession;
   let sessionRecord;
   if (requestedSessionId) {
     if (existingSession && existingSession.userId !== userId) {
@@ -382,7 +383,7 @@ export async function POST(req: Request) {
           id: requestedSessionId,
           userId,
           sessionType: "AI_AGENT",
-          title: latestUserText.slice(0, 80),
+          title: buildFallbackSessionTitle(latestUserText),
           metadata: {
             agentType: requestedAgentType,
           },
@@ -393,13 +394,18 @@ export async function POST(req: Request) {
       data: {
         userId,
         sessionType: "AI_AGENT",
-        title: latestUserText.slice(0, 80),
+        title: buildFallbackSessionTitle(latestUserText),
         metadata: {
           agentType: requestedAgentType,
         },
       },
     });
   }
+
+  const sessionTitlePromise =
+    isFirstTurn && latestUserText.length > 0
+      ? generateSessionTitle(latestUserText)
+      : null;
 
   const runtime = resolveSessionRuntimeInfo({
     sessionId: sessionRecord.id,
@@ -524,6 +530,23 @@ export async function POST(req: Request) {
       });
 
       writer.merge(mastraStream);
+
+      if (sessionTitlePromise) {
+        const generatedTitle = await sessionTitlePromise;
+        await prisma.session
+          .update({
+            where: { id: sessionRecord.id },
+            data: { title: generatedTitle },
+          })
+          .catch((err) => {
+            console.warn("[session-title] failed to persist title", err);
+          });
+
+        writer.write({
+          type: "data-chat-title",
+          data: generatedTitle,
+        });
+      }
     },
     onFinish: async ({
       messages: finishedMessages,

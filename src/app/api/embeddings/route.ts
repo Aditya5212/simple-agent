@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
+import { enforceRateLimit } from "@/lib/ratelimit";
 import { EmbeddingHttpError, embedValues } from "@/mastra/storage";
 
 const embeddingRequestSchema = z
@@ -15,6 +16,15 @@ export async function POST(req: Request) {
   const authSession = await auth();
   if (!authSession?.user?.id) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const rateLimitResponse = await enforceRateLimit(
+    req,
+    authSession.user.id,
+    "embeddings"
+  );
+  if (rateLimitResponse) {
+    return rateLimitResponse;
   }
 
   const rawBody = await req.json().catch(() => null);

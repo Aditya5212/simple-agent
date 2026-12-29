@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
+import { enforceRateLimit } from "@/lib/ratelimit";
 import {
   deleteR2Object,
   getR2BucketName,
@@ -140,6 +141,15 @@ export async function POST(request: Request) {
 
   if (!authSession?.user?.id) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const rateLimitResponse = await enforceRateLimit(
+    request,
+    authSession.user.id,
+    "upload"
+  );
+  if (rateLimitResponse) {
+    return rateLimitResponse;
   }
 
   if (request.body === null) {
