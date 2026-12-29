@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { RegisterContent } from "./register-content";
 
+export const dynamic = "force-dynamic";
+
 function LoadingFallback() {
   return (
     <div className="flex min-h-screen items-center justify-center">

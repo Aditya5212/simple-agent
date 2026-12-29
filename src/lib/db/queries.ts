@@ -61,6 +61,38 @@ export async function createGuestUser() {
   }
 }
 
+export async function getOrCreateDevUser() {
+  const email = process.env.DEV_USER_EMAIL?.trim() || "dev@local.dev";
+  const name = process.env.DEV_USER_NAME?.trim() || "Dev User";
+
+  try {
+    const existing = await prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, name: true, image: true },
+    });
+
+    if (existing) {
+      return existing;
+    }
+
+    return await prisma.user.create({
+      data: {
+        email,
+        name,
+        password: generateDummyPassword(),
+        emailVerified: true,
+        isAnonymous: false,
+      },
+      select: { id: true, email: true, name: true, image: true },
+    });
+  } catch (_error) {
+    throw new ChatbotError(
+      "bad_request:database",
+      "Failed to get or create dev user"
+    );
+  }
+}
+
 export async function saveChat({
   id,
   userId,

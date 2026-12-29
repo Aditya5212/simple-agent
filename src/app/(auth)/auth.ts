@@ -3,10 +3,18 @@ import NextAuth, { type DefaultSession } from "next-auth";
 import type { DefaultJWT } from "next-auth/jwt";
 import Credentials from "next-auth/providers/credentials";
 import { DUMMY_PASSWORD } from "@/lib/constants";
-import { createGuestUser, getUser } from "@/lib/db/queries";
+import {
+  createGuestUser,
+  getOrCreateDevUser,
+  getUser,
+} from "@/lib/db/queries";
 import { authConfig } from "./auth.config";
 
 export type UserType = "guest" | "regular";
+
+export const isDevLoginEnabled =
+  process.env.NODE_ENV !== "production" ||
+  process.env.ALLOW_DEV_LOGIN === "true";
 
 declare module "next-auth" {
   interface Session extends DefaultSession {
@@ -30,6 +38,67 @@ declare module "next-auth/jwt" {
   }
 }
 
+const providers = [
+  Credentials({
+    credentials: {
+      email: { label: "Email", type: "email" },
+      password: { label: "Password", type: "password" },
+    },
+    async authorize(credentials) {
+      const email = String(credentials.email ?? "").trim();
+      const password = String(credentials.password ?? "");
+      if (!email || !password) {
+        return null;
+      }
+
+      const users = await getUser(email);
+
+      if (users.length === 0) {
+        await compare(password, DUMMY_PASSWORD);
+        return null;
+      }
+
+      const [user] = users;
+
+      if (!user.password) {
+        await compare(password, DUMMY_PASSWORD);
+        return null;
+      }
+
+      const passwordsMatch = await compare(password, user.password);
+
+      if (!passwordsMatch) {
+        return null;
+      }
+
+      return { ...user, type: "regular" };
+    },
+  }),
+  Credentials({
+    id: "guest",
+    credentials: {},
+    async authorize() {
+      const [guestUser] = await createGuestUser();
+      return { ...guestUser, type: "guest" };
+    },
+  }),
+  ...(isDevLoginEnabled
+    ? [
+        Credentials({
+          id: "dev",
+          credentials: {},
+          async authorize() {
+            if (!isDevLoginEnabled) {
+              return null;
+            }
+            const devUser = await getOrCreateDevUser();
+            return { ...devUser, type: "regular" };
+          },
+        }),
+      ]
+    : []),
+];
+
 export const {
   handlers: { GET, POST },
   auth,
@@ -37,47 +106,7 @@ export const {
   signOut,
 } = NextAuth({
   ...authConfig,
-  providers: [
-    Credentials({
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" },
-      },
-      async authorize(credentials) {
-        const email = String(credentials.email ?? "");
-        const password = String(credentials.password ?? "");
-        const users = await getUser(email);
-
-        if (users.length === 0) {
-          await compare(password, DUMMY_PASSWORD);
-          return null;
-        }
-
-        const [user] = users;
-
-        if (!user.password) {
-          await compare(password, DUMMY_PASSWORD);
-          return null;
-        }
-
-        const passwordsMatch = await compare(password, user.password);
-
-        if (!passwordsMatch) {
-          return null;
-        }
-
-        return { ...user, type: "regular" };
-      },
-    }),
-    Credentials({
-      id: "guest",
-      credentials: {},
-      async authorize() {
-        const [guestUser] = await createGuestUser();
-        return { ...guestUser, type: "guest" };
-      },
-    }),
-  ],
+  providers,
   callbacks: {
     jwt({ token, user }) {
       if (user) {
@@ -100,7 +129,10 @@ export const {
     error(error: Error) {
       const errorName = error?.name ?? "";
       const errorMessage = error?.message ?? "";
-      if (errorName === "CredentialsSignin" || errorMessage.startsWith("CredentialsSignin")) {
+      if (
+        errorName === "CredentialsSignin" ||
+        errorMessage.startsWith("CredentialsSignin")
+      ) {
         return;
       }
       console.error("[auth][error]", error);
@@ -108,7 +140,7 @@ export const {
     warn(code) {
       console.warn(`[auth][warn] ${code}`);
     },
-    debug(_message: string, _metadata?: unknown) {
+    debug() {
       return;
     },
   },

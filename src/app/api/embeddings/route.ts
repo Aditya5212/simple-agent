@@ -1,19 +1,33 @@
+import { z } from "zod";
+import { auth } from "@/app/(auth)/auth";
 import { EmbeddingHttpError, embedValues } from "@/mastra/storage";
 
-type EmbeddingRequest = {
-  input?: string | string[];
-  inputType?: "query" | "passage";
-  dimensions?: number;
-  user?: string;
-};
+const embeddingRequestSchema = z
+  .object({
+    input: z.union([z.string(), z.array(z.string()).max(64)]).optional(),
+    inputType: z.enum(["query", "passage"]).optional(),
+    dimensions: z.number().int().min(64).max(3072).optional(),
+    user: z.string().trim().min(1).max(128).optional(),
+  })
+  .strict();
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => null)) as EmbeddingRequest | null;
-  const input = body?.input ?? "Test embedding";
+  const authSession = await auth();
+  if (!authSession?.user?.id) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const rawBody = await req.json().catch(() => null);
+  const parsed = embeddingRequestSchema.safeParse(rawBody ?? {});
+  if (!parsed.success) {
+    return Response.json({ error: "invalid_request_body" }, { status: 400 });
+  }
+
+  const input = parsed.data.input ?? "Test embedding";
   const values = Array.isArray(input) ? input : [input];
   const sanitized = values
-    .map(value => (typeof value === "string" ? value.trim() : ""))
-    .filter(value => value.length > 0);
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0);
 
   if (sanitized.length === 0) {
     return Response.json({ error: "input is required" }, { status: 400 });
@@ -22,9 +36,9 @@ export async function POST(req: Request) {
   try {
     const result = await embedValues({
       values: sanitized,
-      inputType: body?.inputType ?? "passage",
-      dimensions: body?.dimensions,
-      user: body?.user,
+      inputType: parsed.data.inputType ?? "passage",
+      dimensions: parsed.data.dimensions,
+      user: parsed.data.user ?? authSession.user.id,
     });
 
     return Response.json({
@@ -36,16 +50,17 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     if (error instanceof EmbeddingHttpError) {
+      console.error("[embeddings] provider error", {
+        status: error.status,
+        message: error.message,
+      });
       return Response.json(
-        {
-          error: error.message,
-          detail: error.details,
-        },
-        { status: error.status }
+        { error: "embedding_provider_error" },
+        { status: error.status >= 400 && error.status < 600 ? error.status : 502 }
       );
     }
 
-    const message = error instanceof Error ? error.message : "embedding_failed";
-    return Response.json({ error: message }, { status: 500 });
+    console.error("[embeddings] unexpected error", error);
+    return Response.json({ error: "embedding_failed" }, { status: 500 });
   }
 }

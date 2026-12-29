@@ -13,33 +13,13 @@ import {
   ToolOutput,
 } from "../ai-elements/tool";
 import { useDataStream } from "./data-stream-provider";
-import { DocumentToolResult } from "./document";
-import { DocumentPreview } from "./document-preview";
 import { SparklesIcon } from "./icons";
 import { MessageActions } from "./message-actions";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
-import { Weather, type WeatherAtLocation } from "./weather";
-
-function hasToolError(output: unknown): output is { error: unknown } {
-  return typeof output === "object" && output !== null && "error" in output;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isWeatherAtLocation(value: unknown): value is WeatherAtLocation {
-  return (
-    isObject(value) &&
-    "current" in value &&
-    "hourly" in value &&
-    "daily" in value
-  );
-}
 
 const PurePreviewMessage = ({
-  addToolApprovalResponse,
+  addToolApprovalResponse: _addToolApprovalResponse,
   chatId,
   message,
   vote,
@@ -73,11 +53,12 @@ const PurePreviewMessage = ({
   const isAssistant = message.role === "assistant";
 
   const hasAnyContent = message.parts?.some((part) => {
-    if (part.type === "text" && typeof (part as any).text === "string") {
-      return (part as any).text.trim().length > 0;
+    const rawPart = part as Record<string, unknown>;
+    if (part.type === "text" && typeof rawPart.text === "string") {
+      return rawPart.text.trim().length > 0;
     }
-    if (part.type === "reasoning" && typeof (part as any).text === "string") {
-      return (part as any).text.trim().length > 0;
+    if (part.type === "reasoning" && typeof rawPart.text === "string") {
+      return rawPart.text.trim().length > 0;
     }
     if (typeof part.type === "string" && part.type.startsWith("tool-")) {
       return true;
@@ -92,22 +73,14 @@ const PurePreviewMessage = ({
       data-testid={"message-attachments"}
     >
       {attachmentsFromMessage.map((attachment, idx) => {
-        // be tolerant of different shape names that may arrive from upload
-        const url =
-          (attachment as any).url ??
-          (attachment as any).signedUrl ??
-          (attachment as any).previewUrl ??
-          "";
-        const mediaType =
-          (attachment as any).mediaType ??
-          (attachment as any).contentType ??
-          (attachment as any).mimeType ??
-          "";
-        const filename =
-          (attachment as any).filename ??
-          (attachment as any).name ??
-          (attachment as any).originalName ??
-          "file";
+        const raw = attachment as Record<string, unknown>;
+        const url = String(raw.url ?? raw.signedUrl ?? raw.previewUrl ?? "");
+        const mediaType = String(
+          raw.mediaType ?? raw.contentType ?? raw.mimeType ?? ""
+        );
+        const filename = String(
+          raw.filename ?? raw.name ?? raw.originalName ?? "file"
+        );
 
         return (
           <PreviewAttachment
@@ -122,17 +95,16 @@ const PurePreviewMessage = ({
   const mergedReasoning =
     message.parts?.reduce(
       (acc, part) => {
+        const raw = part as Record<string, unknown>;
         if (
           part.type === "reasoning" &&
-          typeof (part as any).text === "string" &&
-          (part as any).text.trim().length > 0
+          typeof raw.text === "string" &&
+          raw.text.trim().length > 0
         ) {
           return {
-            text: acc.text ? `${acc.text}\n\n${(part as any).text}` : (part as any).text,
+            text: acc.text ? `${acc.text}\n\n${raw.text}` : raw.text,
             isStreaming:
-              typeof (part as any).state === "string"
-                ? (part as any).state === "streaming"
-                : false,
+              typeof raw.state === "string" ? raw.state === "streaming" : false,
             rendered: false,
           };
         }
@@ -174,205 +146,35 @@ const PurePreviewMessage = ({
       );
     }
 
-    if (type === "tool-getWeather") {
-      const { toolCallId, state } = part;
-      const approvalId = (part as { approval?: { id: string } }).approval?.id;
-      const isDenied =
-        state === "output-denied" ||
-        (state === "approval-responded" &&
-          (part as { approval?: { approved?: boolean } }).approval?.approved ===
-            false);
-      const widthClass = "w-[min(100%,450px)]";
-
-      if (state === "output-available") {
-        const output = (part as any).output;
-        if (isWeatherAtLocation(output)) {
-          return (
-            <div className={widthClass} key={toolCallId}>
-              <Weather weatherAtLocation={output} />
-            </div>
-          );
-        }
-
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Tool className="w-full" defaultOpen={true}>
-              <ToolHeader state="output-available" type="tool-getWeather" />
-              <ToolContent>
-                <div className="px-4 py-3 text-muted-foreground text-sm">
-                  Unexpected weather output.
-                </div>
-              </ToolContent>
-            </Tool>
-          </div>
-        );
-      }
-
-      if (isDenied) {
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Tool className="w-full" defaultOpen={true}>
-              <ToolHeader state="output-denied" type="tool-getWeather" />
-              <ToolContent>
-                <div className="px-4 py-3 text-muted-foreground text-sm">
-                  Weather lookup was denied.
-                </div>
-              </ToolContent>
-            </Tool>
-          </div>
-        );
-      }
-
-      if (state === "approval-responded") {
-        return (
-          <div className={widthClass} key={toolCallId}>
-            <Tool className="w-full" defaultOpen={true}>
-              <ToolHeader state={state} type="tool-getWeather" />
-              <ToolContent>
-                <ToolInput input={part.input} />
-              </ToolContent>
-            </Tool>
-          </div>
-        );
-      }
+    if (typeof type === "string" && type.startsWith("tool-")) {
+      const toolPart = part as {
+        toolCallId?: string;
+        state?: "input-streaming" | "input-available" | "output-available" | "output-error";
+        input?: unknown;
+        output?: unknown;
+        errorText?: string;
+      };
+      const toolCallId = toolPart.toolCallId ?? key;
+      const state = toolPart.state ?? "output-available";
 
       return (
-        <div className={widthClass} key={toolCallId}>
-          <Tool className="w-full" defaultOpen={true}>
-            <ToolHeader state={state} type="tool-getWeather" />
+        <div className="w-[min(100%,520px)]" key={toolCallId}>
+          <Tool className="w-full" defaultOpen={false}>
+            <ToolHeader
+              state={state}
+              type={type as `tool-${string}`}
+            />
             <ToolContent>
-              {(state === "input-available" ||
-                state === "approval-requested") && (
-                <ToolInput input={part.input} />
-              )}
-              {state === "approval-requested" && approvalId && (
-                <div className="flex items-center justify-end gap-2 border-t px-4 py-3">
-                  <button
-                    className="rounded-md px-3 py-1.5 text-muted-foreground text-sm transition-colors hover:bg-muted hover:text-foreground"
-                    onClick={() => {
-                      addToolApprovalResponse({
-                        id: approvalId,
-                        approved: false,
-                        reason: "User denied weather lookup",
-                      });
-                    }}
-                    type="button"
-                  >
-                    Deny
-                  </button>
-                  <button
-                    className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground text-sm transition-colors hover:bg-primary/90"
-                    onClick={() => {
-                      addToolApprovalResponse({
-                        id: approvalId,
-                        approved: true,
-                      });
-                    }}
-                    type="button"
-                  >
-                    Allow
-                  </button>
-                </div>
+              {toolPart.input !== undefined && <ToolInput input={toolPart.input} />}
+              {(toolPart.output !== undefined || toolPart.errorText) && (
+                <ToolOutput
+                  errorText={toolPart.errorText}
+                  output={toolPart.output}
+                />
               )}
             </ToolContent>
           </Tool>
         </div>
-      );
-    }
-
-    if (type === "tool-createDocument") {
-      const { toolCallId } = part;
-      if (hasToolError(part.output)) {
-        return (
-          <div
-            className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-500 dark:bg-red-950/50"
-            key={toolCallId}
-          >
-            Error creating document: {String(part.output.error)}
-          </div>
-        );
-      }
-
-      const documentOutput = (part.output ?? undefined) as
-        | Parameters<typeof DocumentPreview>[0]["result"]
-        | undefined;
-
-      return (
-        <DocumentPreview
-          isReadonly={isReadonly}
-          key={toolCallId}
-          result={documentOutput}
-        />
-      );
-    }
-
-    if (type === "tool-updateDocument") {
-      const { toolCallId } = part;
-      if (hasToolError(part.output)) {
-        return (
-          <div
-            className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-500 dark:bg-red-950/50"
-            key={toolCallId}
-          >
-            Error updating document: {String(part.output.error)}
-          </div>
-        );
-      }
-
-      const updateOutput = (part as any).output ?? undefined;
-      const argsObj = isObject(updateOutput)
-        ? ({ ...(updateOutput as Record<string, unknown>) } as Record<string, unknown>)
-        : ({} as Record<string, unknown>);
-
-      const args = ({ ...argsObj, isUpdate: true } as unknown) as
-        | Parameters<typeof DocumentPreview>[0]["args"]
-        | undefined;
-
-      return (
-        <div className="relative" key={toolCallId}>
-          <DocumentPreview
-            args={args}
-            isReadonly={isReadonly}
-            result={updateOutput as Parameters<typeof DocumentPreview>[0]["result"]}
-          />
-        </div>
-      );
-    }
-
-    if (type === "tool-requestSuggestions") {
-      const { toolCallId, state } = part;
-
-      return (
-        <Tool
-          className="w-[min(100%,450px)]"
-          defaultOpen={true}
-          key={toolCallId}
-        >
-          <ToolHeader state={state} type="tool-requestSuggestions" />
-          <ToolContent>
-            {state === "input-available" && <ToolInput input={part.input} />}
-            {state === "output-available" && (
-              <ToolOutput
-                errorText={undefined}
-                output={
-                  hasToolError(part.output) ? (
-                    <div className="rounded border p-2 text-red-500">
-                      Error: {String(part.output.error)}
-                    </div>
-                  ) : (
-                    <DocumentToolResult
-                      isReadonly={isReadonly}
-                      result={(part.output as any) as Parameters<
-                        typeof DocumentToolResult
-                      >[0]["result"]}
-                      type="request-suggestions"
-                    />
-                  )
-                }
-              />
-            )}
-          </ToolContent>
-        </Tool>
       );
     }
 

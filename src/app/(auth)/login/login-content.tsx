@@ -16,23 +16,27 @@ function getSafeRedirectPath(value: string | null) {
   return value.startsWith("/") && !value.startsWith("//") ? value : "/";
 }
 
-export function LoginContent() {
+export function LoginContent({
+  devLoginEnabled = false,
+}: {
+  devLoginEnabled?: boolean;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
-  const [isSuccessful, setIsSuccessful] = useState(false);
 
   const [state, formAction] = useActionState<LoginActionState, FormData>(
     login,
     { status: "idle" }
   );
+  const isSuccessful = state.status === "success";
 
   const { update: updateSession } = useSession();
   const redirectTo = getSafeRedirectPath(searchParams.get("redirect"));
   const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
   const guestHref = `${basePath}/api/auth/guest?redirectUrl=${encodeURIComponent(redirectTo)}`;
+  const devHref = `${basePath}/api/auth/dev?redirectUrl=${encodeURIComponent(redirectTo)}`;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: router/updateSession are stable refs
   useEffect(() => {
     if (state.status === "failed") {
       toast({ type: "error", description: "Invalid credentials!" });
@@ -42,12 +46,11 @@ export function LoginContent() {
         description: "Failed validating your submission!",
       });
     } else if (state.status === "success") {
-      setIsSuccessful(true);
       updateSession();
       router.replace(redirectTo);
       router.refresh();
     }
-  }, [state, redirectTo]);
+  }, [state, redirectTo, router, updateSession]);
 
   const handleSubmit = (formData: FormData) => {
     setEmail(formData.get("email") as string);
@@ -62,6 +65,13 @@ export function LoginContent() {
       </p>
       <AuthForm action={handleSubmit} defaultEmail={email}>
         <SubmitButton isSuccessful={isSuccessful}>Sign in</SubmitButton>
+        {devLoginEnabled && (
+          <Button asChild className="w-full" variant="outline">
+            <a data-testid="dev-login-button" href={devHref}>
+              Continue as Dev User
+            </a>
+          </Button>
+        )}
         <Button asChild className="w-full" variant="secondary">
           <a href={guestHref}>Continue as guest</a>
         </Button>

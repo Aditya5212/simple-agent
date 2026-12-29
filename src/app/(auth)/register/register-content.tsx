@@ -19,12 +19,12 @@ export function RegisterContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
-  const [isSuccessful, setIsSuccessful] = useState(false);
 
   const [state, formAction] = useActionState<RegisterActionState, FormData>(
     register,
     { status: "idle" }
   );
+  const isSuccessful = state.status === "success";
 
   const { update: updateSession } = useSession();
   const redirectTo = getSafeRedirectPath(searchParams.get("redirect"));
@@ -41,12 +41,11 @@ export function RegisterContent() {
       toast({ type: "warning", description: "Enter a valid email and password." });
     } else if (state.status === "success") {
       toast({ type: "success", description: "Account created!" });
-      setIsSuccessful(true);
       updateSession();
       router.replace(redirectTo);
       router.refresh();
     }
-  }, [state, redirectTo]);
+  }, [state, redirectTo, router, updateSession]);
 
   const handleSubmit = (formData: FormData) => {
     setEmail(formData.get("email") as string);

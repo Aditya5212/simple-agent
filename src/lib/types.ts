@@ -1,7 +1,5 @@
 import type { UIMessage } from "ai";
 import { z } from "zod";
-import type { ArtifactKind } from "@/components/chat/artifact";
-import type { Suggestion } from "@/lib/db/schema";
 
 export const messageMetadataSchema = z.object({
   createdAt: z.string(),
@@ -12,17 +10,7 @@ export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
 export type ChatTools = Record<string, { input: unknown; output: unknown }>;
 
 export type CustomUIDataTypes = {
-  textDelta: string;
-  imageDelta: string;
-  sheetDelta: string;
-  codeDelta: string;
-  suggestion: Suggestion;
   appendMessage: string;
-  id: string;
-  title: string;
-  kind: ArtifactKind;
-  clear: null;
-  finish: null;
   "chat-title": string;
 };
 

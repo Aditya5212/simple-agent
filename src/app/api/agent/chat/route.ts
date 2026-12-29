@@ -556,7 +556,6 @@ export async function POST(req: Request) {
       // Also persist a truncated stack to the conversation metadata so
       // we can inspect the root cause from the DB when reproducing failures.
       // Avoid storing extremely large stacks — truncate to 2000 chars.
-      // eslint-disable-next-line no-console
       console.error("[agent-chat] stream error", error);
 
       const errorStack = error instanceof Error && error.stack ? String(error.stack).slice(0, 2000) : null;

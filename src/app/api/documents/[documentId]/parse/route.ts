@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
 import { runDocumentIngestionPipeline } from "@/lib/ingestion/document-pipeline";
-import { ingestionQueue } from "@/lib/queues/ingestion.queue";
+import { getIngestionQueue } from "@/lib/queues/ingestion.queue";
 import { prisma } from "@/lib/prisma";
 
 const parseRequestSchema = z
@@ -86,7 +86,7 @@ export async function POST(request: Request, context: RouteContext) {
     });
   }
 
-  await ingestionQueue.add("ingest", {
+  await getIngestionQueue().add("ingest", {
     documentId: document.id,
     userId: authSession.user.id,
     trigger: "testing-route",

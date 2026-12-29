@@ -1,4 +1,4 @@
-import { redisConnection } from "@/lib/queues/redis";
+import { getRedisConnection, isRedisConfigured } from "@/lib/queues/redis";
 import { ChatbotError } from "@/lib/errors";
 import { createHash } from "node:crypto";
 
@@ -16,11 +16,12 @@ function getIpFromRequest(req?: Request | null): string | null {
 }
 
 async function incrWithExpiry(key: string, windowSeconds: number) {
-  const raw = await redisConnection.incr(key);
+  const redis = getRedisConnection();
+  const raw = await redis.incr(key);
   const count = Number(raw);
   if (count === 1) {
     try {
-      await redisConnection.expire(key, windowSeconds);
+      await redis.expire(key, windowSeconds);
     } catch {
       // best-effort
     }
@@ -29,6 +30,7 @@ async function incrWithExpiry(key: string, windowSeconds: number) {
 }
 
 export async function checkIpRateLimit(req?: Request | null) {
+  if (!isRedisConfigured()) return;
   const max = Number.parseInt(process.env.IP_RATE_LIMIT_MAX ?? "600", 10);
   const windowSec = Number.parseInt(process.env.IP_RATE_LIMIT_WINDOW_SECONDS ?? "3600", 10);
 
@@ -57,7 +59,7 @@ export async function checkIpRateLimit(req?: Request | null) {
 }
 
 export async function checkUserRateLimit(userId: string) {
-  if (!userId) return;
+  if (!userId || !isRedisConfigured()) return;
 
   const max = Number.parseInt(process.env.USER_RATE_LIMIT_MAX ?? "30", 10);
   const windowSec = Number.parseInt(process.env.USER_RATE_LIMIT_WINDOW_SECONDS ?? "60", 10);

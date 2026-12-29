@@ -1,5 +1,8 @@
 import { Suspense } from "react";
+import { isDevLoginEnabled } from "../auth";
 import { LoginContent } from "./login-content";
+
+export const dynamic = "force-dynamic";
 
 function LoadingFallback() {
   return (
@@ -12,7 +15,7 @@ function LoadingFallback() {
 export default function Page() {
   return (
     <Suspense fallback={<LoadingFallback />}>
-      <LoginContent />
+      <LoginContent devLoginEnabled={isDevLoginEnabled} />
     </Suspense>
   );
 }

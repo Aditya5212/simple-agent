@@ -3,7 +3,7 @@ import {
   type IngestionQueuePayload,
   type IngestionQueueResult,
 } from "@/lib/queues/ingestion.queue";
-import { redisConnection } from "@/lib/queues/redis";
+import { getRedisConnection } from "@/lib/queues/redis";
 import { runDocumentIngestionPipeline } from "@/lib/ingestion/document-pipeline";
 
 let workerSingleton: Worker<IngestionQueuePayload, IngestionQueueResult> | null = null;
@@ -47,7 +47,7 @@ export function createIngestionWorker() {
       return result;
     },
     {
-      connection: redisConnection,
+      connection: getRedisConnection(),
       concurrency,
       limiter: {
         max: limiterMax,
@@ -111,4 +111,11 @@ export function createIngestionWorker() {
   return worker;
 }
 
-createIngestionWorker();
+const isDirectExecution =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  process.argv[1]?.includes("ingestion.worker");
+
+if (isDirectExecution) {
+  createIngestionWorker();
+}

@@ -11,7 +11,7 @@ import {
 import {
   isDocumentPipelineAutoStartEnabled,
 } from "@/lib/ingestion/document-pipeline";
-import { ingestionQueue } from "@/lib/queues/ingestion.queue";
+import { getIngestionQueue } from "@/lib/queues/ingestion.queue";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -272,7 +272,9 @@ export async function POST(request: Request) {
           const sessionMax = projectedPdfBytes > PDF_SIZE_THRESHOLD_BYTES ? SESSION_MAX_SMALL_PDFS : SESSION_MAX_DEFAULT;
 
           if (existingCount >= sessionMax) {
-            const err: any = new Error("session_upload_limit_exceeded");
+            const err = new Error("session_upload_limit_exceeded") as Error & {
+              code?: string;
+            };
             err.code = "SESSION_LIMIT";
             throw err;
           }
@@ -313,9 +315,16 @@ export async function POST(request: Request) {
 
         document = result.createdDoc;
         ingestionJob = result.createdJob;
-      } catch (txError: any) {
+      } catch (txError: unknown) {
+        const errorWithCode =
+          txError instanceof Error
+            ? (txError as Error & { code?: string })
+            : null;
         // If we hit the session limit, clean up uploaded R2 object and return an error.
-        if (txError?.message === "session_upload_limit_exceeded" || txError?.code === "SESSION_LIMIT") {
+        if (
+          errorWithCode?.message === "session_upload_limit_exceeded" ||
+          errorWithCode?.code === "SESSION_LIMIT"
+        ) {
           try {
             await deleteR2Object(key);
           } catch (_cleanupError) {
@@ -347,7 +356,7 @@ export async function POST(request: Request) {
 
       if (shouldAutoStartPipeline) {
         try {
-          await ingestionQueue.add(
+          await getIngestionQueue().add(
             "ingest",
             {
               ingestionJobId: ingestionJob.id,
