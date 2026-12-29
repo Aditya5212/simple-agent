@@ -64,7 +64,7 @@ import {
   resolveSessionRuntimeInfo,
   toPrismaJson,
 } from "@/lib/ai/agent-session-utils";
-import { mastra } from "@/mastra";
+import { getMastra } from "@/mastra";
 import type { AgentExecutionOptions } from "@mastra/core/agent";
 import type { MemoryConfigInternal } from "@mastra/core/memory";
 import { RequestContext } from "@mastra/core/request-context";
@@ -260,13 +260,18 @@ export async function POST(req: Request) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  await checkIpRateLimit(req);
+  try {
+    await checkIpRateLimit(req);
+    await checkUserRateLimit(authSession.user.id);
+  } catch (err) {
+    if (err instanceof ChatbotError) {
+      return err.toResponse();
+    }
+    throw err;
+  }
 
   const userType: UserType = authSession.user.type;
   const recentCount = await getRecentConversationCount(authSession.user.id);
-
-  // quick per-user burst protection (short window) in addition to DB-based hourly quota
-  await checkUserRateLimit(authSession.user.id);
   if (recentCount > entitlementsByUserType[userType].maxMessagesPerHour) {
     return new ChatbotError("rate_limit:chat").toResponse();
   }
@@ -414,11 +419,7 @@ export async function POST(req: Request) {
   requestContext.set("threadId", threadId);
   requestContext.set("resourceId", mastraResourceId);
 
-  const toolScopeSystemInstruction =
-    `Tool scope: when calling similaritySearchDocuments, default to userId="${userId}" ` +
-    `and sessionId="${sessionRecord.id}" unless the user explicitly requests a different scope.`;
-
-  const runtimeSystemMessages = [...systemMessages, toolScopeSystemInstruction];
+  const runtimeSystemMessages = [...systemMessages];
 
   sessionRecord = await prisma.session.update({
     where: { id: sessionRecord.id },
@@ -453,6 +454,7 @@ export async function POST(req: Request) {
 
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
+      const mastra = await getMastra();
       const mastraStream = await handleChatStream({
         version: "v6",
         mastra,
@@ -550,6 +552,15 @@ export async function POST(req: Request) {
     onError: (error) => {
       streamErrorMessage = error instanceof Error ? error.message : "stream_failed";
 
+      // Log full error for debugging (will appear in server logs).
+      // Also persist a truncated stack to the conversation metadata so
+      // we can inspect the root cause from the DB when reproducing failures.
+      // Avoid storing extremely large stacks — truncate to 2000 chars.
+      // eslint-disable-next-line no-console
+      console.error("[agent-chat] stream error", error);
+
+      const errorStack = error instanceof Error && error.stack ? String(error.stack).slice(0, 2000) : null;
+
       void prisma.aIAgentConversation.update({
         where: { id: conversation.id },
         data: {
@@ -557,6 +568,7 @@ export async function POST(req: Request) {
           metadata: {
             ...(asObject(conversation.metadata) ?? {}),
             error: streamErrorMessage,
+            errorStack,
           },
         },
       });

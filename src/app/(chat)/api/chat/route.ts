@@ -1,9 +1,6 @@
-import {
-  DEFAULT_CHAT_MODEL,
-  GEMINI_FLASH_MODEL,
-  GEMINI_LITE_MODEL,
-  GEMINI_PRO_MODEL,
-} from "@/lib/ai/models";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
+// Legacy model imports kept for backward compatibility:
+// import { GEMINI_FLASH_MODEL, GEMINI_LITE_MODEL, GEMINI_PRO_MODEL } from "@/lib/ai/models";
 import { ChatbotError } from "@/lib/errors";
 import { POST as agentChatPost } from "@/app/api/agent/chat/route";
 import { DELETE as deleteSession } from "@/app/api/agent/sessions/[sessionId]/route";
@@ -17,15 +14,17 @@ type MessageLike = {
 
 const AGENT_TYPE_BY_MODEL_ID = new Map([
   [DEFAULT_CHAT_MODEL, "simple-agent"],
-  [GEMINI_FLASH_MODEL, "simple-agent-gemini-flash"],
-  [GEMINI_PRO_MODEL, "simple-agent-gemini-pro"],
-  [GEMINI_LITE_MODEL, "simple-agent-gemini-lite"],
+  // Legacy Gemini mappings kept for backward compatibility:
+  // [GEMINI_FLASH_MODEL, "simple-agent-gemini-flash"],
+  // [GEMINI_PRO_MODEL, "simple-agent-gemini-pro"],
+  // [GEMINI_LITE_MODEL, "simple-agent-gemini-lite"],
 ]);
 
 const VISION_MODEL_IDS = new Set([
-  GEMINI_FLASH_MODEL,
-  GEMINI_PRO_MODEL,
-  GEMINI_LITE_MODEL,
+  DEFAULT_CHAT_MODEL,
+  // GEMINI_FLASH_MODEL,
+  // GEMINI_PRO_MODEL,
+  // GEMINI_LITE_MODEL,
 ]);
 
 function isImageFilePart(part: Record<string, unknown>): boolean {

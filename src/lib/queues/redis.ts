@@ -11,3 +11,10 @@ export const redisConnection = new IORedis(redisUrl, {
   maxRetriesPerRequest: null,
   enableReadyCheck: false,
 });
+
+// Prevent unhandled 'error' events from crashing the process and provide
+// a clear, consistent log message for Redis connection issues.
+redisConnection.on("error", (err) => {
+  // eslint-disable-next-line no-console
+  console.warn("[redis] connection error", err && (err instanceof Error ? err.message : String(err)));
+});

@@ -1,17 +1,12 @@
 import { Mastra } from "@mastra/core";
+import { PinoLogger } from "@mastra/loggers";
 import {
   CloudExporter,
   DefaultExporter,
   Observability,
   SensitiveDataFilter,
 } from "@mastra/observability";
-import { PinoLogger } from "@mastra/loggers";
-import { simpleAgent } from "./agents/simple-agent";
-import {
-  simpleAgentGeminiFlash,
-  simpleAgentGeminiLite,
-  simpleAgentGeminiPro,
-} from "./agents/simple-agent-gemini";
+import { createDefaultSimpleAgent } from "./agents/simple-agent";
 import { getStorage } from "./storage";
 
 let _mastraInstance: Mastra | null = null;
@@ -22,7 +17,7 @@ export async function getMastra(): Promise<Mastra> {
   if (_mastraInitPromise) return _mastraInitPromise;
 
   _mastraInitPromise = (async () => {
-    const { storage } = await getStorage();
+    const { storage, companionMemory } = await getStorage();
 
     const isProd = process.env.NODE_ENV === "production";
     const cloudAccessToken = process.env.MASTRA_CLOUD_ACCESS_TOKEN;
@@ -33,12 +28,13 @@ export async function getMastra(): Promise<Mastra> {
         : []),
     ];
 
-    const mastra = new Mastra({
+    const simpleAgent = createDefaultSimpleAgent(companionMemory);
+
+    const instance = new Mastra({
       agents: {
         simpleAgent,
-        simpleAgentGeminiFlash,
-        simpleAgentGeminiPro,
-        simpleAgentGeminiLite,
+        // Legacy Gemini agents (commented out for OpenAI Luna migration):
+        // ...createGeminiAgents(companionMemory),
       },
       storage,
       observability: new Observability({
@@ -53,23 +49,12 @@ export async function getMastra(): Promise<Mastra> {
       logger: new PinoLogger({ name: "simple-agent", level: "info" }),
     });
 
-    _mastraInstance = mastra;
-    return mastra;
-  })();
+    _mastraInstance = instance;
+    return instance;
+  })().catch((error) => {
+    _mastraInitPromise = null;
+    throw error;
+  });
 
   return _mastraInitPromise;
 }
-
-export const mastra = new Proxy(
-  {},
-  {
-    get(_target, prop: string) {
-      return (...args: unknown[]) =>
-        getMastra().then((m) => {
-          const val = (m as any)[prop];
-          if (typeof val === "function") return val.apply(m, args as any);
-          return val;
-        });
-    },
-  }
-) as unknown as Mastra;
