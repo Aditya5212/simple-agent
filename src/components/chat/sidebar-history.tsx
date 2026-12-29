@@ -127,8 +127,9 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
     ? paginatedChatHistories.every((page) => page.chats.length === 0)
     : false;
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     const chatToDelete = deleteId;
+    if (!chatToDelete) return;
     const isCurrentChat = pathname === `/chat/${chatToDelete}`;
 
     setShowDeleteDialog(false);
@@ -137,19 +138,25 @@ export function SidebarHistory({ user }: { user: User | undefined }) {
       router.replace("/");
     }
 
-    mutate((chatHistories) => {
-      if (chatHistories) {
-        return chatHistories.map((chatHistory) => ({
+    await mutate(
+      (chatHistories) =>
+        chatHistories?.map((chatHistory) => ({
           ...chatHistory,
           chats: chatHistory.chats.filter((chat) => chat.id !== chatToDelete),
-        }));
-      }
-    });
+        })),
+      { revalidate: false }
+    );
 
-    fetch(
+    const response = await fetch(
       `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/chat?id=${chatToDelete}`,
       { method: "DELETE" }
     );
+
+    if (!response.ok) {
+      toast.error("Failed to delete chat");
+      await mutate();
+      return;
+    }
 
     toast.success("Chat deleted");
   };

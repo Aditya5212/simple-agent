@@ -21,9 +21,11 @@ export async function getMastra(): Promise<Mastra> {
 
     const isProd = process.env.NODE_ENV === "production";
     const cloudAccessToken = process.env.MASTRA_CLOUD_ACCESS_TOKEN;
+    const enableCloudExporter =
+      process.env.ENABLE_MASTRA_CLOUD_EXPORTER === "true";
     const exporters = [
       new DefaultExporter(),
-      ...(isProd && cloudAccessToken
+      ...(isProd && enableCloudExporter && cloudAccessToken
         ? [new CloudExporter({ accessToken: cloudAccessToken })]
         : []),
     ];
