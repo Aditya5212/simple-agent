@@ -54,10 +54,10 @@ export async function getStorage(): Promise<StorageBundle> {
       throw new Error("Storage skipped during build phase");
     }
 
-    const connectionString = process.env.DATABASE_URL;
+    const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
     if (!connectionString) {
       throw new Error(
-        "[simple-agent.memory] DATABASE_URL environment variable is not set. Set it before starting the server."
+        "[simple-agent.memory] DATABASE_URL (or DIRECT_URL) environment variable is not set. Set it before starting the server."
       );
     }
 
