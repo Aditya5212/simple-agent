@@ -64,6 +64,9 @@ export async function getStorage(): Promise<StorageBundle> {
     const storage = new PostgresStore({
       id: "companion-storage",
       connectionString,
+      // Schema is already provisioned on Supabase; skip 44+ DDL checks on every cold start.
+      // Set MASTRA_DISABLE_INIT=false when initializing a brand-new database.
+      disableInit: process.env.MASTRA_DISABLE_INIT !== "false",
     });
 
     const embedder = new ModelRouterEmbeddingModel({

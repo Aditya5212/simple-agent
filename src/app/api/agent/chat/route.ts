@@ -255,14 +255,17 @@ async function getRecentConversationCount(userId: string) {
 }
 
 export async function POST(req: Request) {
+  const requestStartMs = Date.now();
   const authSession = await auth();
   if (!authSession?.user?.id) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
+  const userId = authSession.user.id;
+  const userType: UserType = authSession.user.type;
+
   try {
-    await checkIpRateLimit(req);
-    await checkUserRateLimit(authSession.user.id);
+    await Promise.all([checkIpRateLimit(req), checkUserRateLimit(userId)]);
   } catch (err) {
     if (err instanceof ChatbotError) {
       return err.toResponse();
@@ -270,13 +273,15 @@ export async function POST(req: Request) {
     throw err;
   }
 
-  const userType: UserType = authSession.user.type;
-  const recentCount = await getRecentConversationCount(authSession.user.id);
+  const bodyPromise = req.json().catch(() => null) as Promise<AgentChatRequest | null>;
+  const [recentCount, body] = await Promise.all([
+    getRecentConversationCount(userId),
+    bodyPromise,
+  ]);
   if (recentCount > entitlementsByUserType[userType].maxMessagesPerHour) {
     return new ChatbotError("rate_limit:chat").toResponse();
   }
 
-  const body = (await req.json().catch(() => null)) as AgentChatRequest | null;
   const directMessage = typeof body?.message === "string" ? body.message.trim() : "";
   const incomingMessages = isUIMessageArray(body?.messages) ? body.messages : [];
 
@@ -345,27 +350,27 @@ export async function POST(req: Request) {
       } as MemoryConfigInternal)
     : undefined;
 
-  const userId = authSession.user.id;
-  await ensureAgentUserRecord({
-    userId,
-    email: authSession.user.email,
-    name: authSession.user.name,
-    image: authSession.user.image,
-    userType: authSession.user.type,
-  });
-
   const latestUserText = getLatestUserText(normalizedMessages) || directMessage;
   const requestedSessionId =
     typeof body?.sessionId === "string" && body.sessionId.trim().length > 0
       ? body.sessionId.trim()
       : undefined;
 
+  const [, existingSession] = await Promise.all([
+    ensureAgentUserRecord({
+      userId,
+      email: authSession.user.email,
+      name: authSession.user.name,
+      image: authSession.user.image,
+      userType: authSession.user.type,
+    }),
+    requestedSessionId
+      ? prisma.session.findUnique({ where: { id: requestedSessionId } })
+      : Promise.resolve(null),
+  ]);
+
   let sessionRecord;
   if (requestedSessionId) {
-    const existingSession = await prisma.session.findUnique({
-      where: { id: requestedSessionId },
-    });
-
     if (existingSession && existingSession.userId !== userId) {
       return Response.json({ error: "forbidden:session" }, { status: 403 });
     }
@@ -421,11 +426,6 @@ export async function POST(req: Request) {
 
   const runtimeSystemMessages = [...systemMessages];
 
-  sessionRecord = await prisma.session.update({
-    where: { id: sessionRecord.id },
-    data: { metadata: toPrismaJson(updatedSessionMetadata) },
-  });
-
   const conversation = await prisma.aIAgentConversation.create({
     data: {
       userId,
@@ -447,6 +447,11 @@ export async function POST(req: Request) {
     },
   });
 
+  console.info("[agent-chat] stream_start", {
+    conversationId: conversation.id,
+    preStreamMs: Date.now() - requestStartMs,
+  });
+
   let streamErrorMessage: string | null = null;
   let lastProviderMetadata: unknown;
   let lastStepUsage: unknown;
@@ -454,7 +459,21 @@ export async function POST(req: Request) {
 
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
+      const mastraStartMs = Date.now();
       const mastra = await getMastra();
+      console.info("[agent-chat] mastra_ready", {
+        conversationId: conversation.id,
+        mastraInitMs: Date.now() - mastraStartMs,
+      });
+
+      const resolvedProviderOptions: ProviderOptions = {
+        ...(body?.config?.providerOptions ?? {}),
+        openai: {
+          reasoningEffort: "low",
+          ...(asObject(body?.config?.providerOptions?.openai) ?? {}),
+        },
+      };
+
       const mastraStream = await handleChatStream({
         version: "v6",
         mastra,
@@ -465,7 +484,7 @@ export async function POST(req: Request) {
           resumeData: body?.resumeData,
           maxSteps: body?.config?.maxSteps ?? 5,
           modelSettings,
-          providerOptions: body?.config?.providerOptions,
+          providerOptions: resolvedProviderOptions,
           requestContext,
           instructions: body?.config?.instructions,
           system:
@@ -519,35 +538,44 @@ export async function POST(req: Request) {
           ? "failed"
           : "completed";
 
-      await prisma.aIAgentConversation.update({
-        where: { id: conversation.id },
-        data: {
-          aiResponse: assistantText,
-          inputTokens: usage?.inputTokens ?? 0,
-          outputTokens: usage?.outputTokens ?? 0,
-          status: finalStatus,
-          metadata: {
-            ...(asObject(conversation.metadata) ?? {}),
-            finishedAt: new Date().toISOString(),
-            finishReason,
-            usage,
-            usageSource: usage ? "provider" : "unavailable",
-            error: streamErrorMessage,
-          },
-        },
+      const totalMs = Date.now() - requestStartMs;
+      console.info("[agent-chat] stream_finish", {
+        conversationId: conversation.id,
+        status: finalStatus,
+        totalMs,
       });
 
-      await prisma.session.update({
-        where: { id: sessionRecord.id },
-        data: {
-          metadata: toPrismaJson({
-            ...updatedSessionMetadata,
-            lastRequestId: requestId,
-            lastConversationId: conversation.id,
-            lastStatus: finalStatus,
-          }),
-        },
-      });
+      await Promise.all([
+        prisma.aIAgentConversation.update({
+          where: { id: conversation.id },
+          data: {
+            aiResponse: assistantText,
+            inputTokens: usage?.inputTokens ?? 0,
+            outputTokens: usage?.outputTokens ?? 0,
+            status: finalStatus,
+            metadata: {
+              ...(asObject(conversation.metadata) ?? {}),
+              finishedAt: new Date().toISOString(),
+              finishReason,
+              totalMs,
+              usage,
+              usageSource: usage ? "provider" : "unavailable",
+              error: streamErrorMessage,
+            },
+          },
+        }),
+        prisma.session.update({
+          where: { id: sessionRecord.id },
+          data: {
+            metadata: toPrismaJson({
+              ...updatedSessionMetadata,
+              lastRequestId: requestId,
+              lastConversationId: conversation.id,
+              lastStatus: finalStatus,
+            }),
+          },
+        }),
+      ]);
     },
     onError: (error) => {
       streamErrorMessage = error instanceof Error ? error.message : "stream_failed";
