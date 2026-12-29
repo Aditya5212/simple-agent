@@ -85,7 +85,8 @@ export async function getOrCreateDevUser() {
       },
       select: { id: true, email: true, name: true, image: true },
     });
-  } catch (_error) {
+  } catch (error) {
+    console.error("[db] getOrCreateDevUser failed", error);
     throw new ChatbotError(
       "bad_request:database",
       "Failed to get or create dev user"

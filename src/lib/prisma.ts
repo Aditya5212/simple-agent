@@ -1,29 +1,39 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { Pool } from "pg";
 
 type GlobalWithPrisma = typeof globalThis & {
   prisma?: PrismaClient;
-  prismaPool?: Pool;
 };
 
 const globalForPrisma = globalThis as GlobalWithPrisma;
 
-const pool =
-  globalForPrisma.prismaPool ??
-  new Pool({
-    connectionString: process.env.DATABASE_URL,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prismaPool = pool;
+function isLocalDatabaseUrl(url: string): boolean {
+  try {
+    const { hostname } = new URL(url);
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "db" ||
+      hostname === "postgres"
+    );
+  } catch {
+    return false;
+  }
 }
 
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
-    adapter: new PrismaPg(pool),
+function createPrismaClient(): PrismaClient {
+  const connectionString = process.env.DATABASE_URL ?? "";
+  const adapter = new PrismaPg({
+    connectionString,
+    ...(isLocalDatabaseUrl(connectionString)
+      ? {}
+      : { ssl: { rejectUnauthorized: false } }),
   });
+
+  return new PrismaClient({ adapter });
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
