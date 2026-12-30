@@ -7,6 +7,7 @@ import {
   SparklesIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { LandingThemeToggle } from "./theme-toggle";
 
 const CAPABILITIES = [
   {
@@ -129,6 +130,7 @@ export function LandingPage({
           </nav>
 
           <div className="flex items-center gap-2.5">
+            <LandingThemeToggle />
             <Link
               className="px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
               href="/login?redirect=%2Fchat%2Fnew"
@@ -182,7 +184,7 @@ export function LandingPage({
                 </a>
                 {devLoginEnabled && (
                   <a
-                    className="inline-flex h-11 items-center border border-dashed border-border px-4 font-mono text-xs uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+                    className="inline-flex h-11 items-center border border-dashed border-border px-4 font-mono text-xs uppercase tracking-[0.16em] text-foreground/80 transition-colors hover:border-foreground hover:text-foreground"
                     data-testid="landing-dev-login"
                     href={devHref}
                   >
