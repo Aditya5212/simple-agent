@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { type LoginActionState, login } from "../actions";
 
 function getSafeRedirectPath(value: string | null) {
-  if (!value) return "/";
-  return value.startsWith("/") && !value.startsWith("//") ? value : "/";
+  if (!value) return "/chat/new";
+  return value.startsWith("/") && !value.startsWith("//") ? value : "/chat/new";
 }
 
 export function LoginContent({

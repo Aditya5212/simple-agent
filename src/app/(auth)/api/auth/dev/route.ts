@@ -6,11 +6,11 @@ export async function GET(request: Request) {
   }
 
   const { searchParams } = new URL(request.url);
-  const rawRedirect = searchParams.get("redirectUrl") || "/";
+  const rawRedirect = searchParams.get("redirectUrl") || "/chat/new";
   const redirectUrl =
     rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
       ? rawRedirect
-      : "/";
+      : "/chat/new";
 
   return signIn("dev", { redirect: true, redirectTo: redirectUrl });
 }

@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { type RegisterActionState, register } from "../actions";
 
 function getSafeRedirectPath(value: string | null) {
-  if (!value) return "/";
-  return value.startsWith("/") && !value.startsWith("//") ? value : "/";
+  if (!value) return "/chat/new";
+  return value.startsWith("/") && !value.startsWith("//") ? value : "/chat/new";
 }
 
 export function RegisterContent() {
