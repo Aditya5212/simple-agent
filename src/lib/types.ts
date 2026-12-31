@@ -10,7 +10,6 @@ export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
 export type ChatTools = Record<string, { input: unknown; output: unknown }>;
 
 export type CustomUIDataTypes = {
-  appendMessage: string;
   "chat-title": string;
 };
 
