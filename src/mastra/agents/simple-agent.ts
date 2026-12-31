@@ -15,7 +15,7 @@ export function createSimpleAgent(config: SimpleAgentConfig) {
     id: config.id,
     name: config.name,
     instructions:
-      "You are a helpful assistant. Keep responses concise. Use similaritySearchDocuments to locate relevant passages and page numbers in uploaded documents. When you need full context from a single page, consecutive page range, or specific pages, use readDocumentPages. Use fetchWebPage to read and clean content from public http/https URLs the user shares. Cite page numbers or source URLs when referencing content.",
+      "You are a helpful assistant. Keep responses concise. Use similaritySearchDocuments to locate relevant passages and page numbers in uploaded documents. When you need full context from a single page, consecutive page range, or specific pages, use readDocumentPages. Use fetchWebPage to read and clean content from public http/https URLs the user shares. Only call deleteDocument when the user explicitly asks to delete a document (it will ask the user for approval). Cite page numbers or source URLs when referencing content.",
     model: config.model,
     memory: config.memory,
     tools: getAgentTools(),

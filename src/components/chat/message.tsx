@@ -19,8 +19,71 @@ const TOOL_LABELS: Record<string, string> = {
   similaritySearchDocuments: "Searched documents",
   readDocumentPages: "Read document pages",
   fetchWebPage: "Read webpage",
+  deleteDocument: "Delete document",
   updateWorkingMemory: "Updated memory",
 };
+
+function ToolApprovalBar({
+  toolName,
+  input,
+  approvalId,
+  onRespond,
+}: {
+  toolName: string;
+  input: unknown;
+  approvalId: string;
+  onRespond: UseChatHelpers<ChatMessage>["addToolApprovalResponse"];
+}) {
+  const inputObj =
+    input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const targetLabel =
+    toolName === "deleteDocument"
+      ? typeof inputObj.filename === "string" && inputObj.filename.trim().length > 0
+        ? `Permanently delete "${inputObj.filename}"?`
+        : "Permanently delete this document from the session?"
+      : `Approve running ${TOOL_LABELS[toolName] ?? toolName}?`;
+
+  return (
+    <div
+      className="flex flex-col gap-3 rounded border border-border bg-muted/35 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+      data-testid="tool-approval-card"
+    >
+      <div className="space-y-0.5">
+        <p className="font-medium text-foreground">Approval required</p>
+        <p className="text-muted-foreground">{targetLabel}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          className="inline-flex h-8 items-center border border-border bg-background px-3 font-medium text-foreground transition-colors hover:bg-muted"
+          data-testid="tool-approval-deny"
+          onClick={() =>
+            onRespond({
+              id: approvalId,
+              approved: false,
+              reason: "User denied this action.",
+            })
+          }
+          type="button"
+        >
+          Deny
+        </button>
+        <button
+          className="inline-flex h-8 items-center border border-foreground bg-foreground px-3 font-medium text-background transition-opacity hover:opacity-90"
+          data-testid="tool-approval-allow"
+          onClick={() =>
+            onRespond({
+              id: approvalId,
+              approved: true,
+            })
+          }
+          type="button"
+        >
+          Allow
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function formatPageSelection(input: Record<string, unknown>): string | null {
   if (typeof input.page === "number") {
@@ -192,6 +255,22 @@ function renderCleanToolBody(
     );
   }
 
+  if (toolName === "deleteDocument") {
+    const filename =
+      typeof outputObj.filename === "string"
+        ? outputObj.filename
+        : typeof inputObj.filename === "string"
+          ? inputObj.filename
+          : null;
+    const message =
+      typeof outputObj.message === "string" ? outputObj.message : null;
+    return (
+      <p className="text-xs text-muted-foreground">
+        {message ?? (filename ? `Deleted ${filename}.` : "Deletion processed.")}
+      </p>
+    );
+  }
+
   if (toolName === "updateWorkingMemory") {
     return (
       <p className="text-xs text-muted-foreground">
@@ -212,7 +291,7 @@ function renderCleanToolBody(
 }
 
 const PurePreviewMessage = ({
-  addToolApprovalResponse: _addToolApprovalResponse,
+  addToolApprovalResponse,
   message,
   isLoading,
   setMessages: _setMessages,
@@ -339,31 +418,61 @@ const PurePreviewMessage = ({
         state?:
           | "input-streaming"
           | "input-available"
+          | "approval-requested"
+          | "approval-responded"
           | "output-available"
+          | "output-denied"
           | "output-error";
         input?: unknown;
         output?: unknown;
         errorText?: string;
+        approval?: { id?: string; approved?: boolean };
       };
       const toolName = type.slice("tool-".length);
       const toolCallId = toolPart.toolCallId ?? key;
       const state = toolPart.state ?? "output-available";
       const title = TOOL_LABELS[toolName] ?? toolName;
+      const approvalId = toolPart.approval?.id;
+      const isDenied =
+        state === "output-denied" ||
+        (state === "approval-responded" &&
+          toolPart.approval?.approved === false);
 
       return (
         <div className="w-[min(100%,520px)]" key={toolCallId}>
-          <Tool className="mb-1 w-full bg-card/60" defaultOpen={false}>
+          <Tool
+            className="mb-1 w-full bg-card/60"
+            defaultOpen={state === "approval-requested"}
+            key={`${toolCallId}-${state === "approval-requested" ? "open" : "closed"}`}
+          >
             <ToolHeader
               state={state}
               title={title}
               type={type as `tool-${string}`}
             />
             <ToolContent className="border-t border-border/50 px-3.5 py-3">
-              {renderCleanToolBody(
-                toolName,
-                toolPart.input,
-                toolPart.output,
-                toolPart.errorText
+              {state === "approval-requested" && approvalId ? (
+                <ToolApprovalBar
+                  approvalId={approvalId}
+                  input={toolPart.input}
+                  onRespond={addToolApprovalResponse}
+                  toolName={toolName}
+                />
+              ) : isDenied ? (
+                <p className="text-xs text-muted-foreground">
+                  Action cancelled by user.
+                </p>
+              ) : state === "approval-responded" ? (
+                <p className="text-xs text-muted-foreground">
+                  Approved — executing…
+                </p>
+              ) : (
+                renderCleanToolBody(
+                  toolName,
+                  toolPart.input,
+                  toolPart.output,
+                  toolPart.errorText
+                )
               )}
             </ToolContent>
           </Tool>

@@ -1,3 +1,4 @@
+import { deleteDocumentTool } from "./delete-document";
 import { similaritySearchDocumentsTool } from "./document-similarity-search";
 import { fetchWebPageTool } from "./fetch-web-page";
 import { readDocumentPagesTool } from "./read-document-pages";
@@ -31,6 +32,11 @@ export const TOOL_REGISTRY: ToolRegistryEntry[] = [
   {
     name: "fetchWebPage",
     tool: fetchWebPageTool,
+  },
+  {
+    // HITL tool: pauses for explicit user Allow/Deny approval before deleting.
+    name: "deleteDocument",
+    tool: deleteDocumentTool,
   },
   // Example env-gated tool:
   // {
