@@ -18,6 +18,7 @@ import { PreviewAttachment } from "./preview-attachment";
 const TOOL_LABELS: Record<string, string> = {
   similaritySearchDocuments: "Searched documents",
   readDocumentPages: "Read document pages",
+  fetchWebPage: "Read webpage",
   updateWorkingMemory: "Updated memory",
 };
 
@@ -139,6 +140,53 @@ function renderCleanToolBody(
             ? ` · Read ${returned} of ${total} ${total === 1 ? "page" : "pages"}`
             : ""}
         </p>
+        {message && <p className="text-muted-foreground">{message}</p>}
+      </div>
+    );
+  }
+
+  if (toolName === "fetchWebPage") {
+    const rawUrl =
+      typeof outputObj.finalUrl === "string"
+        ? outputObj.finalUrl
+        : typeof inputObj.url === "string"
+          ? inputObj.url
+          : null;
+    const title = typeof outputObj.title === "string" ? outputObj.title : null;
+    const charCount =
+      typeof outputObj.charCount === "number" ? outputObj.charCount : null;
+    const truncated = outputObj.truncated === true;
+    const message =
+      typeof outputObj.message === "string" ? outputObj.message : null;
+
+    let hostname: string | null = null;
+    if (rawUrl) {
+      try {
+        hostname = new URL(rawUrl).hostname;
+      } catch {
+        hostname = rawUrl;
+      }
+    }
+
+    return (
+      <div className="space-y-1.5 text-xs">
+        {title && <p className="font-medium text-foreground">{title}</p>}
+        {rawUrl && (
+          <a
+            className="inline-block max-w-full truncate font-mono text-[11px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            href={rawUrl}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {hostname ?? rawUrl}
+          </a>
+        )}
+        {charCount !== null && charCount > 0 && (
+          <p className="text-muted-foreground">
+            Extracted {charCount.toLocaleString()} characters
+            {truncated ? " (truncated)" : ""}
+          </p>
+        )}
         {message && <p className="text-muted-foreground">{message}</p>}
       </div>
     );
