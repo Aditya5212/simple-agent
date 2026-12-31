@@ -33,7 +33,7 @@ export function createDeletionWorker() {
   const worker = new Worker<DeletionQueuePayload, DeletionQueueResult>(
     "document-deletion",
     async (job: Job<DeletionQueuePayload, DeletionQueueResult>) => {
-      const { documentId, userId, r2Key, vectorIndexName } = job.data;
+      const { documentId, userId, r2Key, parsedPagesKey, vectorIndexName } = job.data;
       const errors: Array<{ step: string; error: unknown }> = [];
 
       let deletedVectors = false;
@@ -57,6 +57,16 @@ export function createDeletionWorker() {
             deletedR2 = true;
           } else {
             errors.push({ step: "r2", error });
+          }
+        }
+      }
+
+      if (parsedPagesKey) {
+        try {
+          await deleteR2Object(parsedPagesKey);
+        } catch (error) {
+          if (!isNotFoundStorageError(error)) {
+            errors.push({ step: "r2_parsed_pages", error });
           }
         }
       }
@@ -92,7 +102,9 @@ export function createDeletionWorker() {
       jobId: job?.id,
       documentId: job?.data.documentId,
       userId: job?.data.userId,
-      result,
+      deletedVectors: result?.deletedVectors,
+      deletedR2: result?.deletedR2,
+      deletedDbCount: result?.deletedDbCount,
     });
   });
 

@@ -6,6 +6,7 @@ export type DeletionQueuePayload = {
   userId: string;
   sessionId?: string | null;
   r2Key?: string | null;
+  parsedPagesKey?: string | null;
   vectorIndexName?: string | null;
   requestedAt: string;
 };

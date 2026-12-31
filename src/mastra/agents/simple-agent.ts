@@ -2,6 +2,7 @@ import { Agent } from "@mastra/core/agent";
 import type { Memory } from "@mastra/memory";
 import { MODEL_CATALOG, type ModelConfig } from "../models";
 import { similaritySearchDocumentsTool } from "../tools/document-similarity-search";
+import { readDocumentPagesTool } from "../tools/read-document-pages";
 
 export type SimpleAgentConfig = {
   id: string;
@@ -15,11 +16,12 @@ export function createSimpleAgent(config: SimpleAgentConfig) {
     id: config.id,
     name: config.name,
     instructions:
-      "You are a helpful assistant. Keep responses concise. When users ask to search uploaded documents or find relevant passages, use the similaritySearchDocuments tool.",
+      "You are a helpful assistant. Keep responses concise. Use similaritySearchDocuments to locate relevant passages and page numbers in uploaded documents. When you need full context from a single page, consecutive page range, or specific pages, use readDocumentPages. Cite page numbers when referencing document content.",
     model: config.model,
     memory: config.memory,
     tools: {
       similaritySearchDocuments: similaritySearchDocumentsTool,
+      readDocumentPages: readDocumentPagesTool,
     },
   });
 }

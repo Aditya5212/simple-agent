@@ -7,7 +7,11 @@ import {
   LlamaParseHttpError,
   type LlamaParseCreateJobResult,
 } from "@/lib/llama-parse";
-import { getR2SignedGetUrl } from "@/lib/cloudflare-r2";
+import {
+  getR2ObjectText,
+  getR2SignedGetUrl,
+  putR2Object,
+} from "@/lib/cloudflare-r2";
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
@@ -28,17 +32,32 @@ type RunPipelineInput = {
 
 type ChunkRecord = {
   chunkIndex: number;
+  pageNumber: number | null;
   content: string;
   tokenCount: number;
   startIndex: number | null;
+};
+
+type ParsedPage = {
+  pageNumber: number;
+  content: string;
 };
 
 type ParsedContentFormat = "markdown" | "text";
 
 type ParsedContent = {
   content: string;
+  pages: ParsedPage[];
   format: ParsedContentFormat;
   source: string;
+};
+
+export type StoredParsedPages = {
+  documentId: string;
+  filename: string;
+  format: ParsedContentFormat;
+  totalPages: number;
+  pages: ParsedPage[];
 };
 
 type ChunkingResult = {
@@ -281,18 +300,11 @@ function logPipeline(
 }
 
 function normalizeErrorForLog(error: unknown): JsonObject {
-  const cause =
-    error && typeof error === "object" && "cause" in error
-      ? (error as { cause?: unknown }).cause
-      : undefined;
-
   if (error instanceof LlamaParseHttpError) {
     return {
       name: error.name,
       message: error.message,
       status: error.status,
-      details: error.details,
-      cause: cause ? normalizeErrorForLog(cause) : undefined,
     };
   }
 
@@ -300,7 +312,6 @@ function normalizeErrorForLog(error: unknown): JsonObject {
     return {
       name: error.name,
       message: error.message,
-      cause: cause ? normalizeErrorForLog(cause) : undefined,
     };
   }
 
@@ -419,59 +430,64 @@ async function withRetry<T>(input: {
 }
 
 async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingResult> {
-  const sanitized = input.content.replace(/\r\n/g, "\n").trim();
   const isMarkdown = input.format === "markdown";
   const strategy: "markdown" | "recursive" = isMarkdown
     ? "markdown"
     : "recursive";
 
-  if (sanitized.length === 0) {
-    return {
-      chunks: [],
-      strategy,
-      format: input.format,
-    };
-  }
+  const pagesToChunk: ParsedPage[] =
+    input.pages.length > 0
+      ? input.pages
+      : [{ pageNumber: 1, content: input.content }];
 
   const chunkSize = getChunkSize();
   const overlap = getChunkOverlap(chunkSize);
-  const doc = isMarkdown
-    ? MDocument.fromMarkdown(sanitized)
-    : MDocument.fromText(sanitized);
-
-  const nodes = isMarkdown
-    ? await doc.chunk({
-        strategy: "markdown",
-        maxSize: chunkSize,
-        overlap,
-        addStartIndex: true,
-        stripWhitespace: true,
-      })
-    : await doc.chunk({
-        strategy: "recursive",
-        maxSize: chunkSize,
-        overlap,
-        separators: ["\n\n", "\n", " "],
-        addStartIndex: true,
-        stripWhitespace: true,
-      });
-
   const chunks: ChunkRecord[] = [];
+  let runningChunkIndex = 0;
 
-  for (const [index, node] of nodes.entries()) {
-    const content = asNonEmptyString(node.text);
-    if (!content) continue;
+  for (const page of pagesToChunk) {
+    const sanitized = page.content.replace(/\r\n/g, "\n").trim();
+    if (sanitized.length === 0) continue;
 
-    const metadata = asObject(node.metadata);
-    const startIndex =
-      typeof metadata.startIndex === "number" ? metadata.startIndex : null;
+    const doc = isMarkdown
+      ? MDocument.fromMarkdown(sanitized)
+      : MDocument.fromText(sanitized);
 
-    chunks.push({
-      chunkIndex: index,
-      content,
-      tokenCount: estimateTokenCount(content),
-      startIndex,
-    });
+    const nodes = isMarkdown
+      ? await doc.chunk({
+          strategy: "markdown",
+          maxSize: chunkSize,
+          overlap,
+          addStartIndex: true,
+          stripWhitespace: true,
+        })
+      : await doc.chunk({
+          strategy: "recursive",
+          maxSize: chunkSize,
+          overlap,
+          separators: ["\n\n", "\n", " "],
+          addStartIndex: true,
+          stripWhitespace: true,
+        });
+
+    for (const node of nodes) {
+      const rawContent = asNonEmptyString(node.text);
+      if (!rawContent) continue;
+
+      const content = `[Page ${page.pageNumber}]\n${rawContent}`;
+      const metadata = asObject(node.metadata);
+      const startIndex =
+        typeof metadata.startIndex === "number" ? metadata.startIndex : null;
+
+      chunks.push({
+        chunkIndex: runningChunkIndex,
+        pageNumber: page.pageNumber,
+        content,
+        tokenCount: estimateTokenCount(content),
+        startIndex,
+      });
+      runningChunkIndex += 1;
+    }
   }
 
   return {
@@ -481,23 +497,64 @@ async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingRes
   };
 }
 
-function extractTextFromPages(pages: unknown, key: string): string {
-  if (!Array.isArray(pages)) return "";
+function extractPagesArray(pages: unknown, key: string): ParsedPage[] {
+  if (!Array.isArray(pages)) return [];
 
-  const collected: string[] = [];
+  const collected: ParsedPage[] = [];
 
-  for (const page of pages) {
+  for (const [idx, page] of pages.entries()) {
     const pageObj = asObject(page);
     const value = asNonEmptyString(pageObj[key]);
-    if (value) {
-      collected.push(value);
-    }
+    if (!value) continue;
+
+    const rawPageNum =
+      typeof pageObj.page_number === "number"
+        ? pageObj.page_number
+        : typeof pageObj.page === "number"
+          ? pageObj.page
+          : idx + 1;
+    const pageNumber =
+      Number.isFinite(rawPageNum) && rawPageNum > 0
+        ? Math.floor(rawPageNum)
+        : idx + 1;
+
+    collected.push({ pageNumber, content: value });
   }
 
-  return collected.join("\n\n").trim();
+  return collected;
 }
 
 function extractParsedContent(payload: unknown): ParsedContent | null {
+  const root = asObject(payload);
+  const data = asObject(root.data);
+
+  // Prefer structured per-page arrays so page numbers stay accurate across chunking and page reading.
+  const markdownPages = extractPagesArray(
+    asObject(root.markdown).pages ?? asObject(data.markdown).pages,
+    "markdown"
+  );
+  if (markdownPages.length > 0) {
+    return {
+      content: markdownPages.map((p) => `[Page ${p.pageNumber}]\n${p.content}`).join("\n\n"),
+      pages: markdownPages,
+      format: "markdown",
+      source: "markdown.pages",
+    };
+  }
+
+  const textPages = extractPagesArray(
+    asObject(root.text).pages ?? asObject(data.text).pages,
+    "text"
+  );
+  if (textPages.length > 0) {
+    return {
+      content: textPages.map((p) => `[Page ${p.pageNumber}]\n${p.content}`).join("\n\n"),
+      pages: textPages,
+      format: "text",
+      source: "text.pages",
+    };
+  }
+
   const markdownFull =
     getNestedString(payload, ["markdown_full"]) ??
     getNestedString(payload, ["markdown", "markdown_full"]) ??
@@ -506,6 +563,7 @@ function extractParsedContent(payload: unknown): ParsedContent | null {
   if (markdownFull) {
     return {
       content: markdownFull,
+      pages: [{ pageNumber: 1, content: markdownFull }],
       format: "markdown",
       source: "markdown_full",
     };
@@ -519,46 +577,37 @@ function extractParsedContent(payload: unknown): ParsedContent | null {
   if (directText) {
     return {
       content: directText,
+      pages: [{ pageNumber: 1, content: directText }],
       format: "text",
       source: "text_full",
     };
   }
 
-  const pageMarkdown =
-    extractTextFromPages(
-      asObject(payload).markdown && asObject(asObject(payload).markdown).pages,
-      "markdown"
-    ) ||
-    extractTextFromPages(
-      asObject(asObject(payload).data).markdown &&
-        asObject(asObject(asObject(payload).data).markdown).pages,
-      "markdown"
-    );
-
-  if (pageMarkdown) {
-    return {
-      content: pageMarkdown,
-      format: "markdown",
-      source: "markdown.pages",
-    };
-  }
-
-  const pageText =
-    extractTextFromPages(asObject(payload).text && asObject(asObject(payload).text).pages, "text") ||
-    extractTextFromPages(
-      asObject(asObject(payload).data).text && asObject(asObject(asObject(payload).data).text).pages,
-      "text"
-    );
-
-  if (pageText) {
-    return {
-      content: pageText,
-      format: "text",
-      source: "text.pages",
-    };
-  }
-
   return null;
+}
+
+export function getParsedPagesR2Key(userId: string, documentId: string): string {
+  return `parsed/${userId}/${documentId}.json`;
+}
+
+export async function loadStoredParsedPages(input: {
+  userId: string;
+  documentId: string;
+  parsedPagesKey?: string | null;
+}): Promise<StoredParsedPages | null> {
+  const key =
+    asNonEmptyString(input.parsedPagesKey) ??
+    getParsedPagesR2Key(input.userId, input.documentId);
+  const raw = await getR2ObjectText(key);
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as StoredParsedPages;
+    if (!parsed || !Array.isArray(parsed.pages)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
 }
 
 function getParseJobId(result: LlamaParseCreateJobResult): string {
@@ -1034,10 +1083,34 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
       documentId: document.id,
       ingestionJobId: ingestionJob.id,
       chunkCount: chunks.length,
+      totalPages: parsedContent.pages.length,
       chunkStrategy: chunkingResult.strategy,
       parsedFormat: chunkingResult.format,
       parsedSource: parsedContent.source,
     });
+
+    const parsedPagesKey = getParsedPagesR2Key(document.userId, document.id);
+    const storedPagesPayload: StoredParsedPages = {
+      documentId: document.id,
+      filename: document.filename,
+      format: parsedContent.format,
+      totalPages: parsedContent.pages.length,
+      pages: parsedContent.pages,
+    };
+
+    try {
+      await putR2Object({
+        key: parsedPagesKey,
+        Body: JSON.stringify(storedPagesPayload),
+        ContentType: "application/json",
+        CacheControl: "private, no-store",
+      });
+    } catch (error) {
+      logPipeline("warn", "parsed_pages_cache_write_failed", {
+        documentId: document.id,
+        error: normalizeErrorForLog(error),
+      });
+    }
 
     await onPhaseChange?.("chunking", 40);
 
@@ -1090,6 +1163,7 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
         mimeType: document.mimeType,
         checksum: document.checksum,
         chunkIndex: chunk.chunkIndex,
+        pageNumber: chunk.pageNumber,
         startIndex: chunk.startIndex,
       })),
       deleteFilter: {
@@ -1143,6 +1217,8 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
             rag: {
               indexName: vectorIndexName,
               chunkCount: chunks.length,
+              totalPages: parsedContent.pages.length,
+              parsedPagesKey,
               chunkStrategy: chunkingResult.strategy,
               parsedFormat: chunkingResult.format,
               updatedAt: new Date().toISOString(),
@@ -1305,6 +1381,8 @@ export async function retrieveDocumentContext(input: RetrieveDocumentContextInpu
       score: match.score,
       documentId: asNonEmptyString(metadata.documentId),
       filename: asNonEmptyString(metadata.filename),
+      pageNumber:
+        typeof metadata.pageNumber === "number" ? metadata.pageNumber : null,
       chunkIndex:
         typeof metadata.chunkIndex === "number" ? metadata.chunkIndex : null,
     };
@@ -1315,10 +1393,13 @@ export async function retrieveDocumentContext(input: RetrieveDocumentContextInpu
       const metadata = asObject(match.metadata);
       const text = asNonEmptyString(metadata.text) ?? "";
       const filename = asNonEmptyString(metadata.filename) ?? "unknown";
+      const pageNumber =
+        typeof metadata.pageNumber === "number" ? metadata.pageNumber : null;
       const chunkIndex =
         typeof metadata.chunkIndex === "number" ? metadata.chunkIndex : index;
+      const pageLabel = pageNumber !== null ? `Page ${pageNumber}, ` : "";
 
-      return `[${index + 1}] ${filename}#${chunkIndex}\n${text}`;
+      return `[${index + 1}] ${filename} (${pageLabel}chunk #${chunkIndex})\n${text}`;
     })
     .join("\n\n");
 

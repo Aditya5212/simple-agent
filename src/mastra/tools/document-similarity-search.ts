@@ -24,6 +24,7 @@ const outputSchema = z.object({
       score: z.number().nullable(),
       documentId: z.string().nullable(),
       filename: z.string().nullable(),
+      pageNumber: z.number().int().nullable(),
       chunkIndex: z.number().int().nullable(),
     })
   ),
@@ -180,7 +181,10 @@ export const similaritySearchDocumentsTool = createTool({
         score: typeof citation.score === "number" ? citation.score : null,
         documentId: citation.documentId ?? null,
         filename: citation.filename ?? null,
-        chunkIndex: typeof citation.chunkIndex === "number" ? citation.chunkIndex : null,
+        pageNumber:
+          typeof citation.pageNumber === "number" ? citation.pageNumber : null,
+        chunkIndex:
+          typeof citation.chunkIndex === "number" ? citation.chunkIndex : null,
       })),
       filters: {
         userId,

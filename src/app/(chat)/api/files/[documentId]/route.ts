@@ -10,7 +10,7 @@ import { NextResponse, after } from "next/server";
 
 export const runtime = "nodejs";
 
-function readDocumentVectorIndexName(metadata: unknown): string | null {
+function readRagStringField(metadata: unknown, field: string): string | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return null;
   }
@@ -18,9 +18,9 @@ function readDocumentVectorIndexName(metadata: unknown): string | null {
   if (!rag || typeof rag !== "object" || Array.isArray(rag)) {
     return null;
   }
-  const indexName = (rag as Record<string, unknown>).indexName;
-  return typeof indexName === "string" && indexName.trim().length > 0
-    ? indexName.trim()
+  const value = (rag as Record<string, unknown>)[field];
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
     : null;
 }
 
@@ -69,7 +69,8 @@ export async function DELETE(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  const vectorIndexName = readDocumentVectorIndexName(doc.metadata);
+  const vectorIndexName = readRagStringField(doc.metadata, "indexName");
+  const parsedPagesKey = readRagStringField(doc.metadata, "parsedPagesKey");
   const log = createLogger({
     component: "files-delete",
     userId,
@@ -85,6 +86,7 @@ export async function DELETE(
         userId,
         sessionId: doc.sessionId,
         r2Key: doc.r2Key,
+        parsedPagesKey,
         vectorIndexName,
         requestedAt: new Date().toISOString(),
       });
@@ -129,6 +131,14 @@ export async function DELETE(
         await retryWithBackoff(() => deleteR2Object(doc.r2Key), 2, 200);
       } catch (err) {
         log.error("delete_r2_failed", { error: err });
+      }
+    }
+
+    if (parsedPagesKey) {
+      try {
+        await retryWithBackoff(() => deleteR2Object(parsedPagesKey), 2, 200);
+      } catch (err) {
+        log.error("delete_parsed_pages_failed", { error: err });
       }
     }
 

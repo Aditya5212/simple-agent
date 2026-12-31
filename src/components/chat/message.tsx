@@ -8,14 +8,160 @@ import {
   Tool,
   ToolContent,
   ToolHeader,
-  ToolInput,
-  ToolOutput,
 } from "../ai-elements/tool";
 import { useDataStream } from "./data-stream-provider";
 import { SparklesIcon } from "./icons";
 import { MessageActions } from "./message-actions";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
+
+const TOOL_LABELS: Record<string, string> = {
+  similaritySearchDocuments: "Searched documents",
+  readDocumentPages: "Read document pages",
+  updateWorkingMemory: "Updated memory",
+};
+
+function formatPageSelection(input: Record<string, unknown>): string | null {
+  if (typeof input.page === "number") {
+    return `p. ${input.page}`;
+  }
+  if (Array.isArray(input.pages) && input.pages.length > 0) {
+    return `pp. ${input.pages.join(", ")}`;
+  }
+  if (typeof input.startPage === "number" || typeof input.endPage === "number") {
+    const start = input.startPage ?? input.endPage;
+    const end = input.endPage ?? input.startPage;
+    return start === end ? `p. ${start}` : `pp. ${start}–${end}`;
+  }
+  return null;
+}
+
+function renderCleanToolBody(
+  toolName: string,
+  input: unknown,
+  output: unknown,
+  errorText?: string
+) {
+  if (errorText) {
+    return (
+      <p className="text-xs text-destructive">
+        {errorText}
+      </p>
+    );
+  }
+
+  const inputObj =
+    input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const outputObj =
+    output && typeof output === "object" ? (output as Record<string, unknown>) : {};
+
+  if (toolName === "similaritySearchDocuments") {
+    const query = typeof inputObj.query === "string" ? inputObj.query : null;
+    const count = typeof outputObj.count === "number" ? outputObj.count : null;
+    const message = typeof outputObj.message === "string" ? outputObj.message : null;
+    const citations = Array.isArray(outputObj.citations)
+      ? (outputObj.citations as Array<{
+          filename?: string | null;
+          pageNumber?: number | null;
+          score?: number | null;
+        }>)
+      : [];
+
+    const seen = new Set<string>();
+    const uniqueCitations = citations.filter((c) => {
+      const key = `${c.filename ?? "doc"}:${c.pageNumber ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    return (
+      <div className="space-y-2.5 text-xs">
+        {query && (
+          <p className="text-muted-foreground">
+            Query: <span className="text-foreground">{query}</span>
+          </p>
+        )}
+        {count !== null && (
+          <p className="text-muted-foreground">
+            {count === 0
+              ? message ?? "No matching passages found."
+              : `${count} relevant ${count === 1 ? "passage" : "passages"} found`}
+          </p>
+        )}
+        {uniqueCitations.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {uniqueCitations.slice(0, 6).map((c, idx) => (
+              <span
+                className="inline-flex items-center gap-1.5 rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/80"
+                key={`${c.filename ?? "doc"}-${c.pageNumber ?? idx}`}
+              >
+                <span className="max-w-[180px] truncate">
+                  {c.filename ?? "Document"}
+                </span>
+                {typeof c.pageNumber === "number" && (
+                  <span className="text-muted-foreground">p.{c.pageNumber}</span>
+                )}
+                {typeof c.score === "number" && (
+                  <span className="text-muted-foreground">
+                    {Math.round(c.score * 100)}%
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (toolName === "readDocumentPages") {
+    const requested = formatPageSelection(inputObj);
+    const filename =
+      typeof outputObj.filename === "string" ? outputObj.filename : null;
+    const returned =
+      typeof outputObj.returnedPages === "number"
+        ? outputObj.returnedPages
+        : null;
+    const total =
+      typeof outputObj.totalPages === "number" ? outputObj.totalPages : null;
+    const message =
+      typeof outputObj.message === "string" ? outputObj.message : null;
+
+    return (
+      <div className="space-y-1.5 text-xs">
+        {filename && (
+          <p className="font-medium text-foreground">{filename}</p>
+        )}
+        <p className="text-muted-foreground">
+          {requested ? `Requested ${requested}` : "Requested document pages"}
+          {returned !== null && total
+            ? ` · Read ${returned} of ${total} ${total === 1 ? "page" : "pages"}`
+            : ""}
+        </p>
+        {message && <p className="text-muted-foreground">{message}</p>}
+      </div>
+    );
+  }
+
+  if (toolName === "updateWorkingMemory") {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Updated session memory context.
+      </p>
+    );
+  }
+
+  return (
+    <p className="text-xs text-muted-foreground">
+      {typeof outputObj.message === "string"
+        ? outputObj.message
+        : output !== undefined
+          ? "Completed."
+          : "Running…"}
+    </p>
+  );
+}
 
 const PurePreviewMessage = ({
   addToolApprovalResponse: _addToolApprovalResponse,
@@ -142,28 +288,34 @@ const PurePreviewMessage = ({
     if (typeof type === "string" && type.startsWith("tool-")) {
       const toolPart = part as {
         toolCallId?: string;
-        state?: "input-streaming" | "input-available" | "output-available" | "output-error";
+        state?:
+          | "input-streaming"
+          | "input-available"
+          | "output-available"
+          | "output-error";
         input?: unknown;
         output?: unknown;
         errorText?: string;
       };
+      const toolName = type.slice("tool-".length);
       const toolCallId = toolPart.toolCallId ?? key;
       const state = toolPart.state ?? "output-available";
+      const title = TOOL_LABELS[toolName] ?? toolName;
 
       return (
         <div className="w-[min(100%,520px)]" key={toolCallId}>
-          <Tool className="w-full" defaultOpen={false}>
+          <Tool className="mb-1 w-full bg-card/60" defaultOpen={false}>
             <ToolHeader
               state={state}
+              title={title}
               type={type as `tool-${string}`}
             />
-            <ToolContent>
-              {toolPart.input !== undefined && <ToolInput input={toolPart.input} />}
-              {(toolPart.output !== undefined || toolPart.errorText) && (
-                <ToolOutput
-                  errorText={toolPart.errorText}
-                  output={toolPart.output}
-                />
+            <ToolContent className="border-t border-border/50 px-3.5 py-3">
+              {renderCleanToolBody(
+                toolName,
+                toolPart.input,
+                toolPart.output,
+                toolPart.errorText
               )}
             </ToolContent>
           </Tool>

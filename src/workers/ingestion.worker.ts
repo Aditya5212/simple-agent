@@ -84,7 +84,8 @@ export function createIngestionWorker() {
       ingestionJobId: job?.data.ingestionJobId,
       documentId: job?.data.documentId,
       userId: job?.data.userId,
-      result,
+      chunkCount: result?.chunkCount,
+      vectorIndex: result?.vectorIndex,
     });
   });
 
