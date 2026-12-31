@@ -156,21 +156,25 @@ export async function getR2SignedGetUrl(input: {
   key: string;
   expiresInSeconds?: number;
   fileName?: string;
+  disposition?: "inline" | "attachment";
 }) {
   const config = getConfig();
   const client = getClient();
 
   const rawExpires = input.expiresInSeconds ?? 900;
   const expiresInSeconds = Math.min(Math.max(rawExpires, 60), 3600);
+  const disposition = input.disposition === "inline" ? "inline" : "attachment";
 
   const command = new GetObjectCommand({
     Bucket: config.bucketName,
     Key: input.key,
     ...(input.fileName
       ? {
-          ResponseContentDisposition: `attachment; filename="${input.fileName.replace(/"/g, "")}"`,
+          ResponseContentDisposition: `${disposition}; filename="${input.fileName.replace(/"/g, "")}"`,
         }
-      : {}),
+      : disposition === "inline"
+        ? { ResponseContentDisposition: "inline" }
+        : {}),
   });
 
   const url = await getSignedUrl(client, command, {

@@ -58,6 +58,8 @@ export async function GET(req: Request, context: RouteContext) {
     select: {
       id: true,
       filename: true,
+      mimeType: true,
+      sizeBytes: true,
       r2Key: true,
       status: true,
       sessionId: true,
@@ -72,21 +74,35 @@ export async function GET(req: Request, context: RouteContext) {
   const expiresInSeconds = parseExpiresInSeconds(
     url.searchParams.get("expiresInSeconds")
   );
+  const disposition =
+    url.searchParams.get("disposition") === "inline" ? "inline" : "attachment";
 
   const signed = await getR2SignedGetUrl({
     key: document.r2Key,
     fileName: document.filename,
     expiresInSeconds,
+    disposition,
   });
 
-  return Response.json({
-    documentId: document.id,
-    sessionId: document.sessionId,
-    status: document.status,
-    bucket: getR2BucketName(),
-    key: document.r2Key,
-    signedUrl: signed.url,
-    expiresInSeconds: signed.expiresInSeconds,
-    expiresAt: signed.expiresAt,
-  });
+  return Response.json(
+    {
+      documentId: document.id,
+      sessionId: document.sessionId,
+      filename: document.filename,
+      mimeType: document.mimeType,
+      sizeBytes: document.sizeBytes,
+      status: document.status,
+      disposition,
+      bucket: getR2BucketName(),
+      key: document.r2Key,
+      signedUrl: signed.url,
+      expiresInSeconds: signed.expiresInSeconds,
+      expiresAt: signed.expiresAt,
+    },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
 }

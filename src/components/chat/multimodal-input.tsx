@@ -71,6 +71,7 @@ import {
 } from "./slash-commands";
 import { SuggestedActions } from "./suggested-actions";
 import type { VisibilityType } from "./visibility-selector";
+import { useWorkspacePanel } from "./workspace-panel-provider";
 
 function setCookie(name: string, value: string) {
   const maxAge = 60 * 60 * 24 * 365;
@@ -131,6 +132,8 @@ function PureMultimodalInput({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { status: sessionStatus } = useSession();
+  const workspace = useWorkspacePanel();
+  const refreshSessionDocuments = workspace?.refreshDocuments;
   const { setTheme, resolvedTheme } = useTheme();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { width } = useWindowSize();
@@ -364,6 +367,8 @@ function PureMultimodalInput({
             return;
           }
 
+          void refreshSessionDocuments?.();
+
           return {
             url: resolvedUrl,
             name: pathname ?? filename ?? key ?? file.name,
@@ -414,7 +419,7 @@ function PureMultimodalInput({
         toast.error("Failed to upload file, please try again!");
       }
     },
-    [chatId, setAuthDialogOpen, router]
+    [chatId, setAuthDialogOpen, router, refreshSessionDocuments]
   );
 
   const handleFileChange = useCallback(

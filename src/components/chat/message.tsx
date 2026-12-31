@@ -1,5 +1,6 @@
 "use client";
 import type { UseChatHelpers } from "@ai-sdk/react";
+import { FileTextIcon } from "lucide-react";
 import type { ChatMessage } from "@/lib/types";
 import { cn, sanitizeText } from "@/lib/utils";
 import { MessageContent, MessageResponse } from "../ai-elements/message";
@@ -14,6 +15,10 @@ import { SparklesIcon } from "./icons";
 import { MessageActions } from "./message-actions";
 import { MessageReasoning } from "./message-reasoning";
 import { PreviewAttachment } from "./preview-attachment";
+import {
+  type DocumentPreviewTarget,
+  useWorkspacePanel,
+} from "./workspace-panel-provider";
 
 const TOOL_LABELS: Record<string, string> = {
   similaritySearchDocuments: "Searched documents",
@@ -100,11 +105,146 @@ function formatPageSelection(input: Record<string, unknown>): string | null {
   return null;
 }
 
+type ExtractedCitation = {
+  documentId: string;
+  filename: string;
+  pageNumber: number | null;
+  score: number | null;
+};
+
+function getFirstRequestedPage(input: Record<string, unknown>): number | null {
+  if (typeof input.page === "number" && input.page > 0) return input.page;
+  if (typeof input.startPage === "number" && input.startPage > 0) {
+    return input.startPage;
+  }
+  if (Array.isArray(input.pages)) {
+    const first = input.pages.find((p): p is number => typeof p === "number" && p > 0);
+    if (first !== undefined) return first;
+  }
+  return null;
+}
+
+function extractMessageCitations(parts: ChatMessage["parts"]): ExtractedCitation[] {
+  if (!Array.isArray(parts)) return [];
+  const seen = new Set<string>();
+  const collected: ExtractedCitation[] = [];
+
+  for (const part of parts) {
+    if (typeof part.type !== "string" || !part.type.startsWith("tool-")) {
+      continue;
+    }
+    const toolName = part.type.slice("tool-".length);
+    const toolPart = part as { input?: unknown; output?: unknown };
+    const outputObj =
+      toolPart.output && typeof toolPart.output === "object"
+        ? (toolPart.output as Record<string, unknown>)
+        : {};
+    const inputObj =
+      toolPart.input && typeof toolPart.input === "object"
+        ? (toolPart.input as Record<string, unknown>)
+        : {};
+
+    if (toolName === "similaritySearchDocuments" && Array.isArray(outputObj.citations)) {
+      for (const raw of outputObj.citations as Array<{
+        documentId?: string | null;
+        filename?: string | null;
+        pageNumber?: number | null;
+        score?: number | null;
+      }>) {
+        if (!raw.documentId) continue;
+        const page = typeof raw.pageNumber === "number" ? raw.pageNumber : null;
+        const key = `${raw.documentId}:${page ?? ""}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        collected.push({
+          documentId: raw.documentId,
+          filename: raw.filename ?? "Document",
+          pageNumber: page,
+          score: typeof raw.score === "number" ? raw.score : null,
+        });
+      }
+    }
+
+    if (toolName === "readDocumentPages" && typeof outputObj.documentId === "string") {
+      const page = getFirstRequestedPage(inputObj);
+      const key = `${outputObj.documentId}:${page ?? ""}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      collected.push({
+        documentId: outputObj.documentId,
+        filename:
+          typeof outputObj.filename === "string" ? outputObj.filename : "Document",
+        pageNumber: page,
+        score: null,
+      });
+    }
+  }
+
+  return collected.slice(0, 8);
+}
+
+function CitationChip({
+  citation,
+  onOpen,
+}: {
+  citation: {
+    documentId?: string | null;
+    filename?: string | null;
+    pageNumber?: number | null;
+    score?: number | null;
+  };
+  onOpen?: (target: DocumentPreviewTarget) => void;
+}) {
+  const label = (
+    <>
+      <FileTextIcon className="size-3 shrink-0 opacity-70" />
+      <span className="max-w-[180px] truncate">
+        {citation.filename ?? "Document"}
+      </span>
+      {typeof citation.pageNumber === "number" && (
+        <span className="text-muted-foreground">p.{citation.pageNumber}</span>
+      )}
+      {typeof citation.score === "number" && (
+        <span className="text-muted-foreground">
+          {Math.round(citation.score * 100)}%
+        </span>
+      )}
+    </>
+  );
+
+  if (citation.documentId && onOpen) {
+    return (
+      <button
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-foreground/40 hover:bg-muted hover:text-foreground"
+        data-testid="citation-chip"
+        onClick={() =>
+          onOpen({
+            documentId: citation.documentId as string,
+            filename: citation.filename ?? "Document",
+            pageNumber: citation.pageNumber ?? 1,
+          })
+        }
+        title={`Open ${citation.filename ?? "document"}${citation.pageNumber ? ` at page ${citation.pageNumber}` : ""}`}
+        type="button"
+      >
+        {label}
+      </button>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/80">
+      {label}
+    </span>
+  );
+}
+
 function renderCleanToolBody(
   toolName: string,
   input: unknown,
   output: unknown,
-  errorText?: string
+  errorText?: string,
+  onOpenDocument?: (target: DocumentPreviewTarget) => void
 ) {
   if (errorText) {
     return (
@@ -125,6 +265,7 @@ function renderCleanToolBody(
     const message = typeof outputObj.message === "string" ? outputObj.message : null;
     const citations = Array.isArray(outputObj.citations)
       ? (outputObj.citations as Array<{
+          documentId?: string | null;
           filename?: string | null;
           pageNumber?: number | null;
           score?: number | null;
@@ -133,7 +274,7 @@ function renderCleanToolBody(
 
     const seen = new Set<string>();
     const uniqueCitations = citations.filter((c) => {
-      const key = `${c.filename ?? "doc"}:${c.pageNumber ?? ""}`;
+      const key = `${c.documentId ?? c.filename ?? "doc"}:${c.pageNumber ?? ""}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -156,22 +297,11 @@ function renderCleanToolBody(
         {uniqueCitations.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {uniqueCitations.slice(0, 6).map((c, idx) => (
-              <span
-                className="inline-flex items-center gap-1.5 rounded border border-border bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-foreground/80"
-                key={`${c.filename ?? "doc"}-${c.pageNumber ?? idx}`}
-              >
-                <span className="max-w-[180px] truncate">
-                  {c.filename ?? "Document"}
-                </span>
-                {typeof c.pageNumber === "number" && (
-                  <span className="text-muted-foreground">p.{c.pageNumber}</span>
-                )}
-                {typeof c.score === "number" && (
-                  <span className="text-muted-foreground">
-                    {Math.round(c.score * 100)}%
-                  </span>
-                )}
-              </span>
+              <CitationChip
+                citation={c}
+                key={`${c.documentId ?? c.filename ?? "doc"}-${c.pageNumber ?? idx}`}
+                onOpen={onOpenDocument}
+              />
             ))}
           </div>
         )}
@@ -181,6 +311,12 @@ function renderCleanToolBody(
 
   if (toolName === "readDocumentPages") {
     const requested = formatPageSelection(inputObj);
+    const documentId =
+      typeof outputObj.documentId === "string"
+        ? outputObj.documentId
+        : typeof inputObj.documentId === "string"
+          ? inputObj.documentId
+          : null;
     const filename =
       typeof outputObj.filename === "string" ? outputObj.filename : null;
     const returned =
@@ -191,12 +327,29 @@ function renderCleanToolBody(
       typeof outputObj.totalPages === "number" ? outputObj.totalPages : null;
     const message =
       typeof outputObj.message === "string" ? outputObj.message : null;
+    const firstPage = getFirstRequestedPage(inputObj) ?? 1;
 
     return (
       <div className="space-y-1.5 text-xs">
-        {filename && (
-          <p className="font-medium text-foreground">{filename}</p>
-        )}
+        {filename &&
+          (documentId && onOpenDocument ? (
+            <button
+              className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-foreground underline-offset-4 hover:underline"
+              onClick={() =>
+                onOpenDocument({
+                  documentId,
+                  filename,
+                  pageNumber: firstPage,
+                })
+              }
+              type="button"
+            >
+              <FileTextIcon className="size-3.5 opacity-70" />
+              <span>{filename}</span>
+            </button>
+          ) : (
+            <p className="font-medium text-foreground">{filename}</p>
+          ))}
         <p className="text-muted-foreground">
           {requested ? `Requested ${requested}` : "Requested document pages"}
           {returned !== null && total
@@ -314,9 +467,14 @@ const PurePreviewMessage = ({
   );
 
   useDataStream();
+  const workspace = useWorkspacePanel();
+  const onOpenDocument = workspace?.openDocumentPreview;
 
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
+  const messageCitations = isAssistant
+    ? extractMessageCitations(message.parts)
+    : [];
 
   const hasAnyContent = message.parts?.some((part) => {
     const rawPart = part as Record<string, unknown>;
@@ -476,7 +634,8 @@ const PurePreviewMessage = ({
                   toolName,
                   toolPart.input,
                   toolPart.output,
-                  toolPart.errorText
+                  toolPart.errorText,
+                  onOpenDocument
                 )
               )}
             </ToolContent>
@@ -487,6 +646,24 @@ const PurePreviewMessage = ({
 
     return null;
   });
+
+  const sourcesStrip = isAssistant && messageCitations.length > 0 && (
+    <div
+      className="flex flex-wrap items-center gap-1.5 pt-0.5"
+      data-testid="message-sources"
+    >
+      <span className="mr-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        Sources
+      </span>
+      {messageCitations.map((citation) => (
+        <CitationChip
+          citation={citation}
+          key={`${citation.documentId}-${citation.pageNumber ?? "doc"}`}
+          onOpen={onOpenDocument}
+        />
+      ))}
+    </div>
+  );
 
   const actions = !isReadonly && (
     <MessageActions
@@ -507,6 +684,7 @@ const PurePreviewMessage = ({
     <>
       {attachments}
       {parts}
+      {sourcesStrip}
       {actions}
     </>
   );
