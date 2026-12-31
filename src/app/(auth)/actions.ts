@@ -3,8 +3,11 @@
 import { z } from "zod";
 
 import { createUser, getUser } from "@/lib/db/queries";
+import { createLogger } from "@/lib/logger";
 
 import { signIn } from "./auth";
+
+const log = createLogger({ component: "auth-actions" });
 
 const authFormSchema = z.object({
   email: z.string().email(),
@@ -24,14 +27,11 @@ function logAuthIssue(context: AuthLogContext, error: unknown) {
     return;
   }
 
-  const payload = {
-    event: "auth_issue",
+  log.warn("auth_issue", {
     ...context,
     errorName,
     errorMessage: error instanceof Error ? error.message : "unknown",
-  };
-
-  console.warn(JSON.stringify(payload));
+  });
 }
 
 export type LoginActionState = {

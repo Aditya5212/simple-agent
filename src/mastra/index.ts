@@ -1,11 +1,11 @@
 import { Mastra } from "@mastra/core";
-import { PinoLogger } from "@mastra/loggers";
 import {
   CloudExporter,
   DefaultExporter,
   Observability,
   SensitiveDataFilter,
 } from "@mastra/observability";
+import { getAppLogger } from "@/lib/logger";
 import { createDefaultSimpleAgent } from "./agents/simple-agent";
 import { getStorage } from "./storage";
 
@@ -48,7 +48,7 @@ export async function getMastra(): Promise<Mastra> {
           },
         },
       }),
-      logger: new PinoLogger({ name: "simple-agent", level: "info" }),
+      logger: getAppLogger(),
     });
 
     _mastraInstance = instance;

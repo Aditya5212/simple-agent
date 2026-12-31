@@ -57,6 +57,7 @@ import { entitlementsByUserType } from "@/lib/ai/entitlements";
 import { prisma } from "@/lib/prisma";
 import { ChatbotError } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/ratelimit";
+import { createLogger } from "@/lib/logger";
 import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
 import { calculateTokenCost } from "@/lib/ai/pricing";
 import {
@@ -425,6 +426,12 @@ export async function POST(req: Request) {
   };
 
   const requestId = crypto.randomUUID();
+  const log = createLogger({
+    component: "agent-chat",
+    requestId,
+    sessionId: sessionRecord.id,
+    userId,
+  });
 
   const requestContext = new RequestContext<Record<string, unknown>>();
   requestContext.set("userId", userId);
@@ -455,7 +462,7 @@ export async function POST(req: Request) {
     },
   });
 
-  console.info("[agent-chat] stream_start", {
+  log.info("stream_start", {
     conversationId: conversation.id,
     preStreamMs: Date.now() - requestStartMs,
   });
@@ -469,7 +476,7 @@ export async function POST(req: Request) {
     execute: async ({ writer }) => {
       const mastraStartMs = Date.now();
       const mastra = await getMastra();
-      console.info("[agent-chat] mastra_ready", {
+      log.info("mastra_ready", {
         conversationId: conversation.id,
         mastraInitMs: Date.now() - mastraStartMs,
       });
@@ -540,8 +547,8 @@ export async function POST(req: Request) {
             where: { id: sessionRecord.id },
             data: { title: generatedTitle },
           })
-          .catch((err) => {
-            console.warn("[session-title] failed to persist title", err);
+          .catch((error) => {
+            log.warn("session_title_persist_failed", { error });
           });
 
         writer.write({
@@ -572,7 +579,7 @@ export async function POST(req: Request) {
       });
 
       const totalMs = Date.now() - requestStartMs;
-      console.info("[agent-chat] stream_finish", {
+      log.info("stream_finish", {
         conversationId: conversation.id,
         status: finalStatus,
         totalMs,
@@ -621,7 +628,10 @@ export async function POST(req: Request) {
       // Also persist a truncated stack to the conversation metadata so
       // we can inspect the root cause from the DB when reproducing failures.
       // Avoid storing extremely large stacks — truncate to 2000 chars.
-      console.error("[agent-chat] stream error", error);
+      log.error("stream_error", {
+        conversationId: conversation.id,
+        error,
+      });
 
       const errorStack = error instanceof Error && error.stack ? String(error.stack).slice(0, 2000) : null;
 

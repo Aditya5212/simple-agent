@@ -1,4 +1,7 @@
 import IORedis from "ioredis";
+import { createLogger } from "@/lib/logger";
+
+const log = createLogger({ component: "redis" });
 
 const isBuildPhase =
   typeof process.env.NEXT_PHASE === "string" &&
@@ -37,10 +40,9 @@ export function getRedisConnection(): IORedis {
       return;
     }
     _lastErrorLogAt = now;
-    console.warn(
-      "[redis] connection error",
-      err instanceof Error ? err.message : String(err)
-    );
+    log.warn("connection_error", {
+      error: err instanceof Error ? err.message : String(err),
+    });
   });
 
   _redis = client;

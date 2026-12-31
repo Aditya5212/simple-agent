@@ -8,7 +8,10 @@ import {
   type LlamaParseCreateJobResult,
 } from "@/lib/llama-parse";
 import { getR2SignedGetUrl } from "@/lib/cloudflare-r2";
+import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
+
+const pipelineLogger = createLogger({ component: "document-pipeline" });
 import { documentVectorStore, embedValues } from "@/mastra/storage";
 
 type JsonObject = Record<string, unknown>;
@@ -264,19 +267,17 @@ function logPipeline(
   message: string,
   context?: JsonObject
 ) {
-  const prefix = "[document-pipeline]";
-
   if (level === "error") {
-    console.error(prefix, message, context ?? {});
+    pipelineLogger.error(message, context);
     return;
   }
 
   if (level === "warn") {
-    console.warn(prefix, message, context ?? {});
+    pipelineLogger.warn(message, context);
     return;
   }
 
-  console.info(prefix, message, context ?? {});
+  pipelineLogger.info(message, context);
 }
 
 function normalizeErrorForLog(error: unknown): JsonObject {

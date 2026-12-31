@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
 import { enforceRateLimit } from "@/lib/ratelimit";
+import { createLogger } from "@/lib/logger";
 import {
   deleteR2Object,
   getR2BucketName,
@@ -380,7 +381,15 @@ export async function POST(request: Request) {
             }
           );
         } catch (err) {
-          console.error("Failed to enqueue ingestion job:", err);
+          createLogger({
+            component: "files-upload",
+            userId: authSession.user.id,
+            sessionId,
+          }).error("ingestion_enqueue_failed", {
+            documentId: document.id,
+            ingestionJobId: ingestionJob.id,
+            error: err,
+          });
 
           // Best-effort cleanup: remove uploaded object and DB records created above.
           try {

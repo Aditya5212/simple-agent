@@ -1,14 +1,17 @@
 import "server-only";
 
+import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { ChatbotError } from "../errors";
 import { generateDummyPassword, generateHashedPassword } from "./utils";
+
+const log = createLogger({ component: "db-queries" });
 
 export async function getUser(email: string) {
   try {
     return await prisma.user.findMany({ where: { email } });
   } catch (error) {
-    console.error("[db] getUser failed", error);
+    log.error("get_user_failed", { error });
     throw new ChatbotError(
       "bad_request:database",
       "Failed to get user by email"
@@ -24,7 +27,7 @@ export async function createUser(email: string, password: string) {
       data: { email, password: hashedPassword },
     });
   } catch (error) {
-    console.error("[db] createUser failed", error);
+    log.error("create_user_failed", { error });
     throw new ChatbotError("bad_request:database", "Failed to create user");
   }
 }
@@ -44,7 +47,7 @@ export async function createGuestUser() {
     });
     return [guestUser];
   } catch (error) {
-    console.error("[db] createGuestUser failed", error);
+    log.error("create_guest_user_failed", { error });
     throw new ChatbotError(
       "bad_request:database",
       "Failed to create guest user"
@@ -77,7 +80,7 @@ export async function getOrCreateDevUser() {
       select: { id: true, email: true, name: true, image: true },
     });
   } catch (error) {
-    console.error("[db] getOrCreateDevUser failed", error);
+    log.error("get_or_create_dev_user_failed", { error });
     throw new ChatbotError(
       "bad_request:database",
       "Failed to get or create dev user"

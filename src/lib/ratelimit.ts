@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { ChatbotError } from "@/lib/errors";
+import { createLogger } from "@/lib/logger";
 import { getRedisConnection, isRedisConfigured } from "@/lib/queues/redis";
+
+const log = createLogger({ component: "ratelimit" });
 
 export type RateLimitScope =
   | "chat"
@@ -157,7 +160,7 @@ export async function checkIpRateLimit(
     }
   } catch (err) {
     if (err instanceof ChatbotError) throw err;
-    console.warn("[ratelimit] redis IP check failed, failing open", err);
+    log.warn("redis_ip_check_failed_fail_open", { scope, error: err });
   }
 }
 
@@ -177,7 +180,7 @@ export async function checkUserRateLimit(
     }
   } catch (err) {
     if (err instanceof ChatbotError) throw err;
-    console.warn("[ratelimit] redis user check failed, failing open", err);
+    log.warn("redis_user_check_failed_fail_open", { scope, userId, error: err });
   }
 }
 

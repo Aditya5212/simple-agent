@@ -1,6 +1,7 @@
 import { auth } from "@/app/(auth)/auth";
 import { deleteR2Object } from "@/lib/cloudflare-r2";
 import { deleteDocumentVectors } from "@/lib/ingestion/document-pipeline";
+import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { NextResponse, after } from "next/server";
@@ -67,6 +68,12 @@ export async function DELETE(
   }
 
   const vectorIndexName = readDocumentVectorIndexName(doc.metadata);
+  const log = createLogger({
+    component: "files-delete",
+    userId,
+    sessionId: doc.sessionId ?? undefined,
+    documentId,
+  });
 
   // Schedule background cleanup: delete vector chunks, R2 object, DB row,
   // and revalidate the chat page after sending the HTTP response.
@@ -83,14 +90,14 @@ export async function DELETE(
         200
       );
     } catch (err) {
-      console.error("Failed to delete vector chunks for document", documentId, err);
+      log.error("delete_vectors_failed", { error: err });
     }
 
     if (doc.r2Key) {
       try {
         await retryWithBackoff(() => deleteR2Object(doc.r2Key), 2, 200);
       } catch (err) {
-        console.error("Failed to delete R2 object for document", documentId, err);
+        log.error("delete_r2_failed", { error: err });
       }
     }
 
@@ -101,14 +108,14 @@ export async function DELETE(
         200
       );
     } catch (err) {
-      console.error("Failed to delete document record", documentId, err);
+      log.error("delete_db_record_failed", { error: err });
     }
 
     if (doc.sessionId) {
       try {
         revalidatePath(`/chat/${doc.sessionId}`);
       } catch (err) {
-        console.error("Failed to revalidate path for session", doc.sessionId, err);
+        log.error("revalidate_path_failed", { error: err });
       }
     }
   });

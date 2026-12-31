@@ -4,7 +4,10 @@ import {
   type IngestionQueueResult,
 } from "@/lib/queues/ingestion.queue";
 import { getRedisConnection } from "@/lib/queues/redis";
+import { createLogger } from "@/lib/logger";
 import { runDocumentIngestionPipeline } from "@/lib/ingestion/document-pipeline";
+
+const log = createLogger({ component: "ingestion-worker" });
 
 let workerSingleton: Worker<IngestionQueuePayload, IngestionQueueResult> | null = null;
 
@@ -57,41 +60,47 @@ export function createIngestionWorker() {
   );
 
   worker.on("active", (job) => {
-    console.info("[ingestion-worker] active", {
+    log.info("job_active", {
       jobId: job?.id,
       ingestionJobId: job?.data.ingestionJobId,
       documentId: job?.data.documentId,
+      userId: job?.data.userId,
     });
   });
 
   worker.on("progress", (job, progress) => {
-    console.info("[ingestion-worker] progress", {
+    log.info("job_progress", {
       jobId: job?.id,
       ingestionJobId: job?.data.ingestionJobId,
+      documentId: job?.data.documentId,
+      userId: job?.data.userId,
       progress,
     });
   });
 
   worker.on("completed", (job, result) => {
-    console.info("[ingestion-worker] completed", {
+    log.info("job_completed", {
       jobId: job?.id,
       ingestionJobId: job?.data.ingestionJobId,
       documentId: job?.data.documentId,
+      userId: job?.data.userId,
       result,
     });
   });
 
   worker.on("failed", (job, error) => {
-    console.error("[ingestion-worker] failed", {
+    log.error("job_failed", {
       jobId: job?.id,
       ingestionJobId: job?.data.ingestionJobId,
       documentId: job?.data.documentId,
+      userId: job?.data.userId,
       reason: error.message,
+      error,
     });
   });
 
   worker.on("stalled", (jobId) => {
-    console.warn(`[ingestion-worker] stalled: ${jobId}`);
+    log.warn("job_stalled", { jobId });
   });
 
   const shutdown = async () => {

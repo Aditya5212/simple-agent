@@ -8,7 +8,10 @@ import {
   getOrCreateDevUser,
   getUser,
 } from "@/lib/db/queries";
+import { createLogger } from "@/lib/logger";
 import { authConfig } from "./auth.config";
+
+const log = createLogger({ component: "auth" });
 
 export type UserType = "guest" | "regular";
 
@@ -135,10 +138,10 @@ export const {
       ) {
         return;
       }
-      console.error("[auth][error]", error);
+      log.error("nextauth_error", { error });
     },
     warn(code) {
-      console.warn(`[auth][warn] ${code}`);
+      log.warn("nextauth_warn", { code });
     },
     debug() {
       return;

@@ -1,4 +1,7 @@
+import { createLogger } from "@/lib/logger";
 import { MODEL_CATALOG } from "@/mastra/models";
+
+const log = createLogger({ component: "session-title" });
 
 const DEFAULT_FALLBACK_MAX_LENGTH = 60;
 const DEFAULT_TIMEOUT_MS = 4000;
@@ -81,7 +84,7 @@ export async function generateSessionTitle(
     });
 
     if (!response.ok) {
-      console.warn("[session-title] OpenAI title request failed", {
+      log.warn("openai_title_request_failed", {
         status: response.status,
       });
       return fallback;
@@ -98,10 +101,7 @@ export async function generateSessionTitle(
 
     return sanitizeGeneratedTitle(rawTitle, maxLength) ?? fallback;
   } catch (error) {
-    console.warn(
-      "[session-title] fallback used",
-      error instanceof Error ? error.message : String(error)
-    );
+    log.warn("fallback_used", { error });
     return fallback;
   }
 }

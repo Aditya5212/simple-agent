@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { auth } from "@/app/(auth)/auth";
+import { createLogger } from "@/lib/logger";
 import { enforceRateLimit } from "@/lib/ratelimit";
 import { EmbeddingHttpError, embedValues } from "@/mastra/storage";
 
@@ -60,9 +61,12 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     if (error instanceof EmbeddingHttpError) {
-      console.error("[embeddings] provider error", {
+      createLogger({
+        component: "embeddings",
+        userId: authSession.user.id,
+      }).error("provider_error", {
         status: error.status,
-        message: error.message,
+        error,
       });
       return Response.json(
         { error: "embedding_provider_error" },
@@ -70,7 +74,10 @@ export async function POST(req: Request) {
       );
     }
 
-    console.error("[embeddings] unexpected error", error);
+    createLogger({
+      component: "embeddings",
+      userId: authSession.user.id,
+    }).error("unexpected_error", { error });
     return Response.json({ error: "embedding_failed" }, { status: 500 });
   }
 }
