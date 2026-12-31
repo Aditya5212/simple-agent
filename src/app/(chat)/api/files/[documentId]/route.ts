@@ -1,10 +1,46 @@
 import { auth } from "@/app/(auth)/auth";
-import { prisma } from "@/lib/prisma";
 import { deleteR2Object } from "@/lib/cloudflare-r2";
-import { NextResponse, after } from "next/server";
+import { deleteDocumentVectors } from "@/lib/ingestion/document-pipeline";
+import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
+import { NextResponse, after } from "next/server";
 
 export const runtime = "nodejs";
+
+function readDocumentVectorIndexName(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
+    return null;
+  }
+  const rag = (metadata as Record<string, unknown>).rag;
+  if (!rag || typeof rag !== "object" || Array.isArray(rag)) {
+    return null;
+  }
+  const indexName = (rag as Record<string, unknown>).indexName;
+  return typeof indexName === "string" && indexName.trim().length > 0
+    ? indexName.trim()
+    : null;
+}
+
+async function retryWithBackoff<T>(
+  operation: () => Promise<T>,
+  tries = 2,
+  initialDelayMs = 200
+): Promise<T> {
+  let attempt = 0;
+  let lastErr: unknown;
+  while (attempt < tries) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastErr = err;
+      attempt += 1;
+      if (attempt >= tries) break;
+      const delay = initialDelayMs * Math.pow(2, attempt - 1);
+      await new Promise((res) => setTimeout(res, delay));
+    }
+  }
+  throw lastErr;
+}
 
 export async function DELETE(
   _req: Request,
@@ -30,70 +66,52 @@ export async function DELETE(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  // Schedule background cleanup: delete R2 object, DB row, and revalidate
-  // the chat page after the HTTP response is sent to keep response fast.
-  // retry helper: attempt up to `tries` total, with exponential backoff
-  async function retryWithBackoff<T>(
-    operation: () => Promise<T>,
-    tries = 2,
-    initialDelayMs = 200
-  ): Promise<T> {
-    let attempt = 0;
-    let lastErr: unknown;
-    while (attempt < tries) {
-      try {
-        return await operation();
-      } catch (err) {
-        lastErr = err;
-        attempt += 1;
-        if (attempt >= tries) break;
-        const delay = initialDelayMs * Math.pow(2, attempt - 1);
-        await new Promise((res) => setTimeout(res, delay));
-      }
-    }
-    throw lastErr;
-  }
+  const vectorIndexName = readDocumentVectorIndexName(doc.metadata);
 
+  // Schedule background cleanup: delete vector chunks, R2 object, DB row,
+  // and revalidate the chat page after sending the HTTP response.
   after(async () => {
     try {
-      if (doc.r2Key) {
-        try {
-          await retryWithBackoff(() => deleteR2Object(doc.r2Key), 2, 200);
-        } catch (err) {
-          console.error("Failed to delete R2 object for document", documentId, err);
-        }
-      }
+      await retryWithBackoff(
+        () =>
+          deleteDocumentVectors({
+            userId,
+            documentId,
+            indexName: vectorIndexName,
+          }),
+        2,
+        200
+      );
     } catch (err) {
-      console.error("Unexpected error in R2 cleanup", documentId, err);
+      console.error("Failed to delete vector chunks for document", documentId, err);
     }
 
-    try {
+    if (doc.r2Key) {
       try {
-        await retryWithBackoff(
-          () => prisma.uploadedDocument.delete({ where: { id: documentId } }),
-          2,
-          200
-        );
+        await retryWithBackoff(() => deleteR2Object(doc.r2Key), 2, 200);
       } catch (err) {
-        console.error("Failed to delete uploadedDocument record", documentId, err);
+        console.error("Failed to delete R2 object for document", documentId, err);
       }
-    } catch (err) {
-      console.error("Unexpected error deleting DB record", documentId, err);
     }
 
     try {
-      if (doc.sessionId) {
-        try {
-          revalidatePath(`/chat/${doc.sessionId}`);
-        } catch (err) {
-          console.error("Failed to revalidate path for session", doc.sessionId, err);
-        }
-      }
+      await retryWithBackoff(
+        () => prisma.uploadedDocument.delete({ where: { id: documentId } }),
+        2,
+        200
+      );
     } catch (err) {
-      console.error("Unexpected error during revalidation", doc.sessionId, err);
+      console.error("Failed to delete uploadedDocument record", documentId, err);
+    }
+
+    if (doc.sessionId) {
+      try {
+        revalidatePath(`/chat/${doc.sessionId}`);
+      } catch (err) {
+        console.error("Failed to revalidate path for session", doc.sessionId, err);
+      }
     }
   });
 
-  // Return immediately; background work will run after response.
   return NextResponse.json({ deleted: true, documentId });
 }

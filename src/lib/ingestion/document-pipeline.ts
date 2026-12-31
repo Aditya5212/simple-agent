@@ -1208,6 +1208,32 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
   }
 }
 
+export async function deleteDocumentVectors(input: {
+  userId: string;
+  documentId: string;
+  indexName?: string | null;
+}): Promise<boolean> {
+  const candidateIndex =
+    input.indexName && isValidVectorIndexName(input.indexName)
+      ? input.indexName
+      : getValidatedVectorIndexName();
+
+  const knownIndexes = await documentVectorStore.listIndexes();
+  if (!knownIndexes.includes(candidateIndex)) {
+    return false;
+  }
+
+  await documentVectorStore.deleteVectors({
+    indexName: candidateIndex,
+    filter: {
+      userId: input.userId,
+      documentId: input.documentId,
+    },
+  });
+
+  return true;
+}
+
 export async function retrieveDocumentContext(input: RetrieveDocumentContextInput) {
   const normalizedQuery = input.query.trim();
 
