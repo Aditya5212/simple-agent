@@ -30,7 +30,7 @@ A lean, monochrome AI chat and document-RAG workspace built with **Next.js 16**,
 ### 1. Install dependencies
 
 ```bash
-yarn install
+pnpm install
 ```
 
 ### 2. Configure environment variables
@@ -55,8 +55,8 @@ Copy `.env.example` to `.env` and fill in your credentials:
 Ensure the `vector` extension (`pgvector`) is enabled on your Postgres database, then generate the Prisma client and apply migrations:
 
 ```bash
-yarn db:generate
-npx prisma migrate deploy
+pnpm db:generate
+pnpm exec prisma migrate deploy
 ```
 
 *(For local Postgres + Redis, run `docker compose up -d`.)*
@@ -65,14 +65,14 @@ npx prisma migrate deploy
 
 ```bash
 # Development (includes dev login on / and /login)
-yarn dev
+pnpm dev
 
 # Production build & start
-yarn build
-yarn start
+pnpm build
+pnpm start
 
 # Optional standalone ingestion worker (also booted via instrumentation.ts when REDIS_URL is set)
-yarn worker:dev
+pnpm worker:dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
@@ -81,13 +81,13 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Command | Description |
 | --- | --- |
-| `yarn dev` | Start Next.js dev server |
-| `yarn build` | Build production bundle |
-| `yarn start` | Run production server |
-| `yarn typecheck` | Run `tsc --noEmit` |
-| `yarn lint` | Run ESLint |
-| `yarn db:generate` | Generate Prisma Client |
-| `yarn worker` / `yarn worker:dev` | Run the BullMQ document ingestion worker |
+| `pnpm dev` | Start Next.js dev server |
+| `pnpm build` | Build production bundle |
+| `pnpm start` | Run production server |
+| `pnpm typecheck` | Run `tsc --noEmit` |
+| `pnpm lint` | Run ESLint |
+| `pnpm db:generate` | Generate Prisma Client |
+| `pnpm worker` / `pnpm worker:dev` | Run the BullMQ document ingestion worker |
 
 ## Key API Endpoints
 

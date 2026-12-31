@@ -42,4 +42,4 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
   - Never print or commit `.env` values or hardcode credentials/default passwords in scripts.
 - **Code Cleanliness:**
   - Removed unused artifact editors (CodeMirror, ProseMirror, `react-data-grid`, `papaparse`, `diff-match-patch`, Pyodide), redundant Streamdown plugins (`cjk`, `math`, `mermaid`, `katex`), `motion` (use `framer-motion`), `tailwindcss-animate`, `/api/threads/*`, `/api/agent/route.ts`, `/api/document`, and `/api/suggestions`.
-  - Before finishing changes, verify with `yarn typecheck` and `yarn build` (and `yarn lint` for touched files).
+  - Before finishing changes, verify with `pnpm typecheck` and `pnpm build` (and `pnpm lint` for touched files).
