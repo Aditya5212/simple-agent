@@ -2,11 +2,6 @@
 
 import { auth } from "@/app/(auth)/auth";
 import type { VisibilityType } from "@/components/chat/visibility-selector";
-import {
-  deleteMessagesByChatIdAfterTimestamp,
-  getChatById,
-  getMessageById,
-} from "@/lib/db/queries";
 import { prisma } from "@/lib/prisma";
 import type { ChatMessage } from "@/lib/types";
 import { getTextFromMessage } from "@/lib/utils";
@@ -51,30 +46,16 @@ export async function deleteTrailingMessages({ id }: { id: string }) {
     },
   });
 
-  if (conversation) {
-    await prisma.aIAgentConversation.deleteMany({
-      where: {
-        userId: session.user.id,
-        sessionId: conversation.sessionId,
-        createdAt: { gte: conversation.createdAt },
-      },
-    });
-    return;
-  }
-
-  const [message] = await getMessageById({ id });
-  if (!message) {
+  if (!conversation) {
     throw new Error("Message not found");
   }
 
-  const chat = await getChatById({ id: message.chatId });
-  if (!chat || chat.userId !== session.user.id) {
-    throw new Error("Unauthorized");
-  }
-
-  await deleteMessagesByChatIdAfterTimestamp({
-    chatId: message.chatId,
-    timestamp: message.createdAt,
+  await prisma.aIAgentConversation.deleteMany({
+    where: {
+      userId: session.user.id,
+      sessionId: conversation.sessionId,
+      createdAt: { gte: conversation.createdAt },
+    },
   });
 }
 

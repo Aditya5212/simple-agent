@@ -90,6 +90,5 @@ export async function GET(request: Request) {
     visibility,
     userId: sessionRecord.userId,
     isReadonly: !isOwner,
-    supportsVotes: false,
   });
 }

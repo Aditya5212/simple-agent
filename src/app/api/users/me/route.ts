@@ -28,7 +28,6 @@ export async function GET() {
         select: {
           sessions: true,
           conversations: true,
-          chats: true,
         },
       },
     },
@@ -50,7 +49,6 @@ export async function GET() {
       counts: {
         sessions: user._count.sessions,
         conversations: user._count.conversations,
-        chats: user._count.chats,
       },
     },
   });
