@@ -3,6 +3,8 @@ import { deleteR2Object } from "@/lib/cloudflare-r2";
 import { deleteDocumentVectors } from "@/lib/ingestion/document-pipeline";
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
+import { enqueueDocumentDeletion } from "@/lib/queues/deletion.queue";
+import { isRedisConfigured } from "@/lib/queues/redis";
 import { revalidatePath } from "next/cache";
 import { NextResponse, after } from "next/server";
 
@@ -75,8 +77,37 @@ export async function DELETE(
     documentId,
   });
 
-  // Schedule background cleanup: delete vector chunks, R2 object, DB row,
-  // and revalidate the chat page after sending the HTTP response.
+  // Prefer durable BullMQ retry queue (5x exponential backoff + DLQ).
+  if (isRedisConfigured()) {
+    try {
+      await enqueueDocumentDeletion({
+        documentId,
+        userId,
+        sessionId: doc.sessionId,
+        r2Key: doc.r2Key,
+        vectorIndexName,
+        requestedAt: new Date().toISOString(),
+      });
+
+      if (doc.sessionId) {
+        try {
+          revalidatePath(`/chat/${doc.sessionId}`);
+        } catch (err) {
+          log.error("revalidate_path_failed", { error: err });
+        }
+      }
+
+      return NextResponse.json({
+        deleted: true,
+        documentId,
+        mode: "bullmq_enqueued",
+      });
+    } catch (err) {
+      log.warn("deletion_enqueue_failed_falling_back_to_after", { error: err });
+    }
+  }
+
+  // Fallback: in-process after() cleanup when Redis is unavailable.
   after(async () => {
     try {
       await retryWithBackoff(
@@ -103,7 +134,7 @@ export async function DELETE(
 
     try {
       await retryWithBackoff(
-        () => prisma.document.delete({ where: { id: documentId } }),
+        () => prisma.document.deleteMany({ where: { id: documentId, userId } }),
         2,
         200
       );
@@ -120,5 +151,9 @@ export async function DELETE(
     }
   });
 
-  return NextResponse.json({ deleted: true, documentId });
+  return NextResponse.json({
+    deleted: true,
+    documentId,
+    mode: "after_fallback",
+  });
 }

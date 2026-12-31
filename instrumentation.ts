@@ -17,9 +17,16 @@ export async function register() {
     return;
   }
 
-  const { createIngestionWorker } = await import("./src/workers/ingestion.worker");
+  const [{ createIngestionWorker }, { createDeletionWorker }] =
+    await Promise.all([
+      import("./src/workers/ingestion.worker"),
+      import("./src/workers/deletion.worker"),
+    ]);
   createIngestionWorker();
+  createDeletionWorker();
   globalThis.__simpleAgentIngestionWorkerStarted = true;
 
-  console.info("[ingestion-worker] started via instrumentation.register()");
+  console.info(
+    "[workers] ingestion + deletion workers started via instrumentation.register()"
+  );
 }
