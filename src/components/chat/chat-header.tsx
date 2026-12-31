@@ -37,10 +37,10 @@ function PureChatHeader({
 
       {!isCollapsedDesktop && (
         <Link
-          className="flex items-center gap-2 rounded-lg px-2 py-1"
+          className="flex shrink-0 items-center gap-2 rounded-lg px-2 py-1"
           href="/"
         >
-          <span className="font-mono text-[11px] uppercase tracking-[0.32em] text-sidebar-foreground/70">
+          <span className="whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.32em] text-sidebar-foreground/70">
             Simple Agent
           </span>
         </Link>
@@ -67,7 +67,7 @@ function PureChatHeader({
             variant="ghost"
           >
             <FileTextIcon className="size-3.5" />
-            <span className="hidden sm:inline">Docs</span>
+            <span className="hidden lg:inline">Docs</span>
             {workspace.documents.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground/80">
                 {workspace.isIngesting && (
@@ -89,7 +89,7 @@ function PureChatHeader({
             variant="ghost"
           >
             <BrainIcon className="size-3.5" />
-            <span className="hidden sm:inline">Memory</span>
+            <span className="hidden lg:inline">Memory</span>
           </Button>
         </div>
       )}
