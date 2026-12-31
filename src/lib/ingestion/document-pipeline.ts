@@ -802,7 +802,7 @@ function parseErrorMessage(error: unknown): string {
 export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
   const onPhaseChange = input.onPhaseChange;
 
-  const document = await prisma.uploadedDocument.findFirst({
+  const document = await prisma.document.findFirst({
     where: {
       id: input.documentId,
       userId: input.userId,
@@ -904,7 +904,7 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
           },
         });
 
-    await tx.uploadedDocument.update({
+    await tx.document.update({
       where: { id: document.id },
       data: {
         status: "processing",
@@ -1127,7 +1127,7 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
         },
       });
 
-      await tx.uploadedDocument.update({
+      await tx.document.update({
         where: { id: document.id },
         data: {
           status: "ready",
@@ -1190,7 +1190,7 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
         },
       });
 
-      await tx.uploadedDocument.update({
+      await tx.document.update({
         where: { id: document.id },
         data: {
           status: "failed",

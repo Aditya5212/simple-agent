@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const conversations = await prisma.aIAgentConversation.findMany({
+  const conversations = await prisma.conversation.findMany({
     where: {
       sessionId: sessionRecord.id,
       userId: sessionRecord.userId,

@@ -79,7 +79,7 @@ export async function GET(
       vectorSearchString: search,
       includeSystemReminders,
     }),
-    prisma.aIAgentConversation.findMany({
+    prisma.conversation.findMany({
       where: {
         sessionId: session.id,
         userId,
@@ -103,7 +103,7 @@ export async function GET(
         updatedAt: true,
       },
     }),
-    prisma.aIAgentConversation.count({
+    prisma.conversation.count({
       where: {
         sessionId: session.id,
         userId,

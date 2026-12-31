@@ -58,7 +58,7 @@ export async function DELETE(
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
 
-  const doc = await prisma.uploadedDocument.findFirst({
+  const doc = await prisma.document.findFirst({
     where: { id: documentId, userId },
   });
 
@@ -96,12 +96,12 @@ export async function DELETE(
 
     try {
       await retryWithBackoff(
-        () => prisma.uploadedDocument.delete({ where: { id: documentId } }),
+        () => prisma.document.delete({ where: { id: documentId } }),
         2,
         200
       );
     } catch (err) {
-      console.error("Failed to delete uploadedDocument record", documentId, err);
+      console.error("Failed to delete document record", documentId, err);
     }
 
     if (doc.sessionId) {

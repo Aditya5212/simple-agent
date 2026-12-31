@@ -58,19 +58,19 @@ async function getSessionDiagnostics(
   sessionId: string
 ): Promise<SessionDiagnostics> {
   const [queued, processing, ready, failed, latestFailedDoc] = await Promise.all([
-    prisma.uploadedDocument.count({
+    prisma.document.count({
       where: { userId, sessionId, status: "queued" },
     }),
-    prisma.uploadedDocument.count({
+    prisma.document.count({
       where: { userId, sessionId, status: "processing" },
     }),
-    prisma.uploadedDocument.count({
+    prisma.document.count({
       where: { userId, sessionId, status: "ready" },
     }),
-    prisma.uploadedDocument.count({
+    prisma.document.count({
       where: { userId, sessionId, status: "failed" },
     }),
-    prisma.uploadedDocument.findFirst({
+    prisma.document.findFirst({
       where: {
         userId,
         sessionId,

@@ -35,7 +35,7 @@ export async function deleteTrailingMessages({ id }: { id: string }) {
   }
 
   const baseId = getBaseMessageId(id);
-  const conversation = await prisma.aIAgentConversation.findFirst({
+  const conversation = await prisma.conversation.findFirst({
     where: {
       userId: session.user.id,
       OR: [{ id: baseId }, { requestId: baseId }],
@@ -50,7 +50,7 @@ export async function deleteTrailingMessages({ id }: { id: string }) {
     throw new Error("Message not found");
   }
 
-  await prisma.aIAgentConversation.deleteMany({
+  await prisma.conversation.deleteMany({
     where: {
       userId: session.user.id,
       sessionId: conversation.sessionId,

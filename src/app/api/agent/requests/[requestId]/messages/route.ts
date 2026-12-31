@@ -17,7 +17,7 @@ export async function GET(
   const userId = authSession.user.id;
   const { requestId } = await params;
 
-  const conversation = await prisma.aIAgentConversation.findFirst({
+  const conversation = await prisma.conversation.findFirst({
     where: {
       requestId,
       userId,

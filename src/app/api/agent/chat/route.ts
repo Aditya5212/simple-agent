@@ -248,7 +248,7 @@ const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 async function getRecentConversationCount(userId: string) {
   const since = new Date(Date.now() - RATE_LIMIT_WINDOW_MS);
-  return prisma.aIAgentConversation.count({
+  return prisma.conversation.count({
     where: {
       userId,
       createdAt: {
@@ -432,7 +432,7 @@ export async function POST(req: Request) {
 
   const runtimeSystemMessages = [...systemMessages];
 
-  const conversation = await prisma.aIAgentConversation.create({
+  const conversation = await prisma.conversation.create({
     data: {
       userId,
       sessionId: sessionRecord.id,
@@ -569,7 +569,7 @@ export async function POST(req: Request) {
       });
 
       await Promise.all([
-        prisma.aIAgentConversation.update({
+        prisma.conversation.update({
           where: { id: conversation.id },
           data: {
             aiResponse: assistantText,
@@ -611,7 +611,7 @@ export async function POST(req: Request) {
 
       const errorStack = error instanceof Error && error.stack ? String(error.stack).slice(0, 2000) : null;
 
-      void prisma.aIAgentConversation.update({
+      void prisma.conversation.update({
         where: { id: conversation.id },
         data: {
           status: "failed",

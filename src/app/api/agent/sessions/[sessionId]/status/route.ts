@@ -68,7 +68,7 @@ export async function PATCH(
       },
     }),
     requestedStatus === "active"
-      ? prisma.aIAgentConversation.updateMany({
+      ? prisma.conversation.updateMany({
           where: {
             sessionId: session.id,
             userId,
@@ -80,7 +80,7 @@ export async function PATCH(
             status: "active",
           },
         })
-      : prisma.aIAgentConversation.updateMany({
+      : prisma.conversation.updateMany({
           where: {
             sessionId: session.id,
             userId,

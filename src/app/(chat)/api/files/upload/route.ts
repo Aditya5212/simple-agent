@@ -266,7 +266,7 @@ export async function POST(request: Request) {
 
       try {
         const result = await prisma.$transaction(async (tx) => {
-          const existing = await tx.uploadedDocument.findMany({
+          const existing = await tx.document.findMany({
             where: { sessionId, userId: authSession.user.id },
             select: { sizeBytes: true, mimeType: true },
           });
@@ -289,7 +289,7 @@ export async function POST(request: Request) {
             throw err;
           }
 
-          const createdDoc = await tx.uploadedDocument.create({
+          const createdDoc = await tx.document.create({
             data: {
               userId: authSession.user.id,
               sessionId,
@@ -390,7 +390,7 @@ export async function POST(request: Request) {
           }
 
           try {
-            await prisma.uploadedDocument.delete({ where: { id: document.id } });
+            await prisma.document.delete({ where: { id: document.id } });
           } catch (_e) {
             // ignore
           }

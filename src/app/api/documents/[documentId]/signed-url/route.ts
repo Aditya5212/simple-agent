@@ -50,7 +50,7 @@ export async function GET(req: Request, context: RouteContext) {
 
   const { documentId } = await context.params;
 
-  const document = await prisma.uploadedDocument.findFirst({
+  const document = await prisma.document.findFirst({
     where: {
       id: documentId,
       userId: authSession.user.id,

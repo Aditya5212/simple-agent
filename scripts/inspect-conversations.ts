@@ -10,7 +10,7 @@ async function main() {
 
   console.info("Fetching recent conversations for:", userId);
 
-  const convos = await prisma.aIAgentConversation.findMany({
+  const convos = await prisma.conversation.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
     take: 10,
