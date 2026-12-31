@@ -438,12 +438,17 @@ const PurePreviewMessage = ({
         (state === "approval-responded" &&
           toolPart.approval?.approved === false);
 
+      const keepOpen =
+        state === "approval-requested" ||
+        state === "approval-responded" ||
+        state === "output-denied";
+
       return (
         <div className="w-[min(100%,520px)]" key={toolCallId}>
           <Tool
             className="mb-1 w-full bg-card/60"
-            defaultOpen={state === "approval-requested"}
-            key={`${toolCallId}-${state === "approval-requested" ? "open" : "closed"}`}
+            defaultOpen={keepOpen}
+            key={`${toolCallId}-${keepOpen ? "open" : "closed"}`}
           >
             <ToolHeader
               state={state}

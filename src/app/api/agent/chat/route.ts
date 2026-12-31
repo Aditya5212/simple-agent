@@ -472,7 +472,21 @@ export async function POST(req: Request) {
   let lastStepUsage: unknown;
   let lastRawFinishReason: unknown;
 
+  const hasApprovalResponse = normalizedMessages.some(
+    (m) =>
+      m.role === "assistant" &&
+      Array.isArray(m.parts) &&
+      m.parts.some(
+        (p) =>
+          p &&
+          typeof p === "object" &&
+          "state" in p &&
+          (p as { state?: unknown }).state === "approval-responded"
+      )
+  );
+
   const stream = createUIMessageStream({
+    originalMessages: hasApprovalResponse ? normalizedMessages : undefined,
     execute: async ({ writer }) => {
       const mastraStartMs = Date.now();
       const mastra = await getMastra();

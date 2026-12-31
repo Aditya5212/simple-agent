@@ -113,14 +113,17 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
     generateId: generateUUID,
     sendAutomaticallyWhen: ({ messages: currentMessages }) => {
       const lastMessage = currentMessages.at(-1);
-      return (
-        lastMessage?.parts?.some(
-          (part) =>
-            "state" in part &&
-            part.state === "approval-responded" &&
-            "approval" in part &&
-            (part.approval as { approved?: boolean })?.approved === true
-        ) ?? false
+      if (!lastMessage?.parts?.length) {
+        return false;
+      }
+      const hasPendingApproval = lastMessage.parts.some(
+        (part) => "state" in part && part.state === "approval-requested"
+      );
+      if (hasPendingApproval) {
+        return false;
+      }
+      return lastMessage.parts.some(
+        (part) => "state" in part && part.state === "approval-responded"
       );
     },
     transport: new DefaultChatTransport({
@@ -133,9 +136,7 @@ export function ActiveChatProvider({ children }: { children: ReactNode }) {
           request.messages.some((msg) =>
             msg.parts?.some((part) => {
               const state = (part as { state?: string }).state;
-              return (
-                state === "approval-responded" || state === "output-denied"
-              );
+              return state === "approval-responded";
             })
           );
 
