@@ -78,6 +78,13 @@ export function SidebarUserNav({ user }: { user: User }) {
           >
             <DropdownMenuItem
               className="cursor-pointer text-[13px]"
+              data-testid="user-nav-item-usage"
+              onSelect={() => router.push("/usage")}
+            >
+              Usage &amp; cost
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="cursor-pointer text-[13px]"
               data-testid="user-nav-item-theme"
               onSelect={() =>
                 setTheme(resolvedTheme === "dark" ? "light" : "dark")

@@ -57,6 +57,8 @@ import { entitlementsByUserType } from "@/lib/ai/entitlements";
 import { prisma } from "@/lib/prisma";
 import { ChatbotError } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/ratelimit";
+import { DEFAULT_CHAT_MODEL } from "@/lib/ai/models";
+import { calculateTokenCost } from "@/lib/ai/pricing";
 import {
   buildFallbackSessionTitle,
   generateSessionTitle,
@@ -561,11 +563,22 @@ export async function POST(req: Request) {
           ? "failed"
           : "completed";
 
+      const inputTokens = usage?.inputTokens ?? 0;
+      const outputTokens = usage?.outputTokens ?? 0;
+      const totalCost = calculateTokenCost({
+        modelId: DEFAULT_CHAT_MODEL,
+        inputTokens,
+        outputTokens,
+      });
+
       const totalMs = Date.now() - requestStartMs;
       console.info("[agent-chat] stream_finish", {
         conversationId: conversation.id,
         status: finalStatus,
         totalMs,
+        inputTokens,
+        outputTokens,
+        totalCost,
       });
 
       await Promise.all([
@@ -573,8 +586,9 @@ export async function POST(req: Request) {
           where: { id: conversation.id },
           data: {
             aiResponse: assistantText,
-            inputTokens: usage?.inputTokens ?? 0,
-            outputTokens: usage?.outputTokens ?? 0,
+            inputTokens,
+            outputTokens,
+            totalCost,
             status: finalStatus,
             metadata: {
               ...(asObject(conversation.metadata) ?? {}),
