@@ -7,11 +7,7 @@ import {
   LlamaParseHttpError,
   type LlamaParseCreateJobResult,
 } from "@/lib/llama-parse";
-import {
-  getR2ObjectText,
-  getR2SignedGetUrl,
-  putR2Object,
-} from "@/lib/cloudflare-r2";
+import { getR2SignedGetUrl } from "@/lib/cloudflare-r2";
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
@@ -52,17 +48,9 @@ type ParsedContent = {
   source: string;
 };
 
-export type StoredParsedPages = {
-  documentId: string;
-  filename: string;
-  format: ParsedContentFormat;
-  totalPages: number;
-  pages: ParsedPage[];
-};
-
 type ChunkingResult = {
   chunks: ChunkRecord[];
-  strategy: "markdown" | "recursive";
+  strategy: "per-page" | "markdown" | "recursive";
   format: ParsedContentFormat;
 };
 
@@ -429,12 +417,12 @@ async function withRetry<T>(input: {
   throw wrapped;
 }
 
+// Safety guard for OpenAI text-embedding-3-small (8,191 token max input).
+// Normal pages become exactly 1 chunk; only oversized pages are split.
+const MAX_SINGLE_PAGE_CHARS = 24_000;
+
 async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingResult> {
   const isMarkdown = input.format === "markdown";
-  const strategy: "markdown" | "recursive" = isMarkdown
-    ? "markdown"
-    : "recursive";
-
   const pagesToChunk: ParsedPage[] =
     input.pages.length > 0
       ? input.pages
@@ -444,11 +432,26 @@ async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingRes
   const overlap = getChunkOverlap(chunkSize);
   const chunks: ChunkRecord[] = [];
   let runningChunkIndex = 0;
+  let splitOversizedPage = false;
 
   for (const page of pagesToChunk) {
     const sanitized = page.content.replace(/\r\n/g, "\n").trim();
     if (sanitized.length === 0) continue;
 
+    if (sanitized.length <= MAX_SINGLE_PAGE_CHARS) {
+      const content = `[Page ${page.pageNumber}]\n${sanitized}`;
+      chunks.push({
+        chunkIndex: runningChunkIndex,
+        pageNumber: page.pageNumber,
+        content,
+        tokenCount: estimateTokenCount(content),
+        startIndex: 0,
+      });
+      runningChunkIndex += 1;
+      continue;
+    }
+
+    splitOversizedPage = true;
     const doc = isMarkdown
       ? MDocument.fromMarkdown(sanitized)
       : MDocument.fromText(sanitized);
@@ -456,14 +459,14 @@ async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingRes
     const nodes = isMarkdown
       ? await doc.chunk({
           strategy: "markdown",
-          maxSize: chunkSize,
+          maxSize: Math.max(chunkSize, 4000),
           overlap,
           addStartIndex: true,
           stripWhitespace: true,
         })
       : await doc.chunk({
           strategy: "recursive",
-          maxSize: chunkSize,
+          maxSize: Math.max(chunkSize, 4000),
           overlap,
           separators: ["\n\n", "\n", " "],
           addStartIndex: true,
@@ -492,7 +495,11 @@ async function chunkTextWithMDocument(input: ParsedContent): Promise<ChunkingRes
 
   return {
     chunks,
-    strategy,
+    strategy: splitOversizedPage
+      ? isMarkdown
+        ? "markdown"
+        : "recursive"
+      : "per-page",
     format: input.format,
   };
 }
@@ -584,30 +591,6 @@ function extractParsedContent(payload: unknown): ParsedContent | null {
   }
 
   return null;
-}
-
-export function getParsedPagesR2Key(userId: string, documentId: string): string {
-  return `parsed/${userId}/${documentId}.json`;
-}
-
-export async function loadStoredParsedPages(input: {
-  userId: string;
-  documentId: string;
-  parsedPagesKey?: string | null;
-}): Promise<StoredParsedPages | null> {
-  const key =
-    asNonEmptyString(input.parsedPagesKey) ??
-    getParsedPagesR2Key(input.userId, input.documentId);
-  const raw = await getR2ObjectText(key);
-  if (!raw) return null;
-
-  try {
-    const parsed = JSON.parse(raw) as StoredParsedPages;
-    if (!parsed || !Array.isArray(parsed.pages)) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
 }
 
 function getParseJobId(result: LlamaParseCreateJobResult): string {
@@ -804,7 +787,7 @@ async function ensureVectorIndex(input: {
     metric: "cosine",
     vectorType,
     indexConfig,
-    metadataIndexes: ["userId", "documentId", "sessionId"],
+    metadataIndexes: ["userId", "documentId", "sessionId", "pageNumber"],
   });
 }
 
@@ -1089,29 +1072,6 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
       parsedSource: parsedContent.source,
     });
 
-    const parsedPagesKey = getParsedPagesR2Key(document.userId, document.id);
-    const storedPagesPayload: StoredParsedPages = {
-      documentId: document.id,
-      filename: document.filename,
-      format: parsedContent.format,
-      totalPages: parsedContent.pages.length,
-      pages: parsedContent.pages,
-    };
-
-    try {
-      await putR2Object({
-        key: parsedPagesKey,
-        Body: JSON.stringify(storedPagesPayload),
-        ContentType: "application/json",
-        CacheControl: "private, no-store",
-      });
-    } catch (error) {
-      logPipeline("warn", "parsed_pages_cache_write_failed", {
-        documentId: document.id,
-        error: normalizeErrorForLog(error),
-      });
-    }
-
     await onPhaseChange?.("chunking", 40);
 
     await prisma.ingestionJob.update({
@@ -1218,7 +1178,6 @@ export async function runDocumentIngestionPipeline(input: RunPipelineInput) {
               indexName: vectorIndexName,
               chunkCount: chunks.length,
               totalPages: parsedContent.pages.length,
-              parsedPagesKey,
               chunkStrategy: chunkingResult.strategy,
               parsedFormat: chunkingResult.format,
               updatedAt: new Date().toISOString(),
@@ -1309,6 +1268,85 @@ export async function deleteDocumentVectors(input: {
   });
 
   return true;
+}
+
+export async function readDocumentPagesFromVectors(input: {
+  userId: string;
+  sessionId: string;
+  documentId: string;
+  pageNumbers: number[];
+  indexName?: string | null;
+}): Promise<{
+  pages: Array<{ pageNumber: number; content: string }>;
+  totalPages: number;
+}> {
+  const candidateIndex =
+    input.indexName && isValidVectorIndexName(input.indexName)
+      ? input.indexName
+      : getValidatedVectorIndexName();
+
+  const knownIndexes = await documentVectorStore.listIndexes();
+  if (!knownIndexes.includes(candidateIndex)) {
+    return { pages: [], totalPages: 0 };
+  }
+
+  // Index name is strictly validated against /^[a-zA-Z0-9_][a-zA-Z0-9_-]{2,127}$/
+  // and confirmed to exist in documentVectorStore.listIndexes(); all user values are parameterized.
+  const rows = await prisma.$queryRawUnsafe<
+    Array<{ pageNumber: number | null; chunkIndex: number | null; text: string | null }>
+  >(
+    `SELECT
+       (metadata->>'pageNumber')::int AS "pageNumber",
+       (metadata->>'chunkIndex')::int AS "chunkIndex",
+       metadata->>'text' AS "text"
+     FROM public."${candidateIndex}"
+     WHERE metadata->>'userId' = $1
+       AND metadata->>'sessionId' = $2
+       AND metadata->>'documentId' = $3
+       AND (metadata->>'pageNumber')::int = ANY($4::int[])
+     ORDER BY (metadata->>'pageNumber')::int ASC, (metadata->>'chunkIndex')::int ASC`,
+    input.userId,
+    input.sessionId,
+    input.documentId,
+    input.pageNumbers
+  );
+
+  const stats = await prisma.$queryRawUnsafe<Array<{ totalPages: number | null }>>(
+    `SELECT COUNT(DISTINCT (metadata->>'pageNumber')::int)::int AS "totalPages"
+     FROM public."${candidateIndex}"
+     WHERE metadata->>'userId' = $1
+       AND metadata->>'sessionId' = $2
+       AND metadata->>'documentId' = $3
+       AND metadata->>'pageNumber' IS NOT NULL`,
+    input.userId,
+    input.sessionId,
+    input.documentId
+  );
+
+  const grouped = new Map<number, string[]>();
+  for (const row of rows) {
+    if (typeof row.pageNumber !== "number" || !row.text) continue;
+    const list = grouped.get(row.pageNumber) ?? [];
+    // Avoid duplicating [Page N] header if an oversized page was split across multiple chunks.
+    const body =
+      list.length > 0
+        ? row.text.replace(new RegExp(`^\\[Page ${row.pageNumber}\\]\\n?`), "")
+        : row.text;
+    list.push(body);
+    grouped.set(row.pageNumber, list);
+  }
+
+  const pages = [...grouped.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([pageNumber, parts]) => ({
+      pageNumber,
+      content: parts.join("\n\n"),
+    }));
+
+  return {
+    pages,
+    totalPages: stats[0]?.totalPages ?? pages.length,
+  };
 }
 
 export async function retrieveDocumentContext(input: RetrieveDocumentContextInput) {

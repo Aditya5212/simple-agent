@@ -70,7 +70,6 @@ export async function DELETE(
   }
 
   const vectorIndexName = readRagStringField(doc.metadata, "indexName");
-  const parsedPagesKey = readRagStringField(doc.metadata, "parsedPagesKey");
   const log = createLogger({
     component: "files-delete",
     userId,
@@ -86,7 +85,6 @@ export async function DELETE(
         userId,
         sessionId: doc.sessionId,
         r2Key: doc.r2Key,
-        parsedPagesKey,
         vectorIndexName,
         requestedAt: new Date().toISOString(),
       });
@@ -131,14 +129,6 @@ export async function DELETE(
         await retryWithBackoff(() => deleteR2Object(doc.r2Key), 2, 200);
       } catch (err) {
         log.error("delete_r2_failed", { error: err });
-      }
-    }
-
-    if (parsedPagesKey) {
-      try {
-        await retryWithBackoff(() => deleteR2Object(parsedPagesKey), 2, 200);
-      } catch (err) {
-        log.error("delete_parsed_pages_failed", { error: err });
       }
     }
 

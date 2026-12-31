@@ -140,40 +140,6 @@ export async function putR2Object(
   };
 }
 
-export async function getR2ObjectText(key: string): Promise<string | null> {
-  const config = getConfig();
-  const client = getClient();
-
-  try {
-    const response = await client.send(
-      new GetObjectCommand({
-        Bucket: config.bucketName,
-        Key: key,
-      })
-    );
-
-    if (!response.Body) {
-      return null;
-    }
-
-    return await response.Body.transformToString("utf-8");
-  } catch (error) {
-    const err = error as {
-      name?: string;
-      Code?: string;
-      $metadata?: { httpStatusCode?: number };
-    };
-    if (
-      err?.name === "NoSuchKey" ||
-      err?.Code === "NoSuchKey" ||
-      err?.$metadata?.httpStatusCode === 404
-    ) {
-      return null;
-    }
-    throw error;
-  }
-}
-
 export async function deleteR2Object(key: string) {
   const config = getConfig();
   const client = getClient();

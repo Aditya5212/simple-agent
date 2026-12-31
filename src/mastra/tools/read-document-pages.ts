@@ -1,6 +1,6 @@
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
-import { loadStoredParsedPages } from "@/lib/ingestion/document-pipeline";
+import { readDocumentPagesFromVectors } from "@/lib/ingestion/document-pipeline";
 import { createLogger } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
 
@@ -15,7 +15,11 @@ const inputSchema = z.object({
   startPage: z.number().int().positive().max(2000).optional(),
   endPage: z.number().int().positive().max(2000).optional(),
   // Explicit list of non-consecutive page numbers (1-indexed)
-  pages: z.array(z.number().int().positive().max(2000)).min(1).max(MAX_PAGES_PER_CALL).optional(),
+  pages: z
+    .array(z.number().int().positive().max(2000))
+    .min(1)
+    .max(MAX_PAGES_PER_CALL)
+    .optional(),
 });
 
 const outputSchema = z.object({
@@ -48,7 +52,10 @@ function resolveRequestedPages(input: z.infer<typeof inputSchema>): number[] {
     }
   }
 
-  if (typeof input.startPage === "number" || typeof input.endPage === "number") {
+  if (
+    typeof input.startPage === "number" ||
+    typeof input.endPage === "number"
+  ) {
     const start = input.startPage ?? input.endPage ?? 1;
     const end = input.endPage ?? input.startPage ?? start;
     const lo = Math.min(start, end);
@@ -61,7 +68,7 @@ function resolveRequestedPages(input: z.infer<typeof inputSchema>): number[] {
   return [...selected].sort((a, b) => a - b).slice(0, MAX_PAGES_PER_CALL);
 }
 
-function readParsedPagesKey(metadata: unknown): string | null {
+function readVectorIndexName(metadata: unknown): string | null {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return null;
   }
@@ -69,14 +76,16 @@ function readParsedPagesKey(metadata: unknown): string | null {
   if (!rag || typeof rag !== "object" || Array.isArray(rag)) {
     return null;
   }
-  const key = (rag as Record<string, unknown>).parsedPagesKey;
-  return typeof key === "string" && key.trim().length > 0 ? key.trim() : null;
+  const indexName = (rag as Record<string, unknown>).indexName;
+  return typeof indexName === "string" && indexName.trim().length > 0
+    ? indexName.trim()
+    : null;
 }
 
 export const readDocumentPagesTool = createTool({
   id: "read-document-pages",
   description:
-    "Reads full content for a single page (`page`), consecutive page range (`startPage`..`endPage`), or specific list of pages (`pages`) from an uploaded document in the current session. Max 10 pages per call. Omit `documentId` to read the most recent ready document.",
+    "Reads full content for a single page (`page`), consecutive page range (`startPage`..`endPage`), or specific list of pages (`pages`) directly from indexed document chunks in pgvector (max 10 pages per call). Omit `documentId` to read the most recent ready document.",
   inputSchema,
   outputSchema,
   requestContextSchema: z.object({
@@ -164,44 +173,17 @@ export const readDocumentPagesTool = createTool({
       };
     }
 
-    const parsedPagesKey = readParsedPagesKey(doc.metadata);
-    const stored = await loadStoredParsedPages({
+    const indexName = readVectorIndexName(doc.metadata);
+    const { pages, totalPages } = await readDocumentPagesFromVectors({
       userId,
+      sessionId,
       documentId: doc.id,
-      parsedPagesKey,
+      pageNumbers: requestedPages,
+      indexName,
     });
 
-    if (!stored) {
-      log.warn("parsed_pages_unavailable", {
-        userId,
-        sessionId,
-        documentId: doc.id,
-      });
-      return {
-        success: false,
-        documentId: doc.id,
-        filename: doc.filename,
-        totalPages: 0,
-        requestedPages,
-        returnedPages: 0,
-        pages: [],
-        message:
-          "Full page cache is unavailable for this document. Use similaritySearchDocuments instead, or re-upload the document.",
-      };
-    }
-
-    const pageMap = new Map(stored.pages.map((p) => [p.pageNumber, p.content]));
-    const pages: Array<{ pageNumber: number; content: string }> = [];
-    const missingPages: number[] = [];
-
-    for (const pageNum of requestedPages) {
-      const content = pageMap.get(pageNum);
-      if (content !== undefined) {
-        pages.push({ pageNumber: pageNum, content: `[Page ${pageNum}]\n${content}` });
-      } else {
-        missingPages.push(pageNum);
-      }
-    }
+    const foundSet = new Set(pages.map((p) => p.pageNumber));
+    const missingPages = requestedPages.filter((p) => !foundSet.has(p));
 
     log.info("pages_read", {
       userId,
@@ -209,22 +191,24 @@ export const readDocumentPagesTool = createTool({
       documentId: doc.id,
       requestedCount: requestedPages.length,
       returnedCount: pages.length,
-      totalPages: stored.totalPages,
+      totalPages,
     });
 
     return {
       success: pages.length > 0,
       documentId: doc.id,
       filename: doc.filename,
-      totalPages: stored.totalPages,
+      totalPages,
       requestedPages,
       returnedPages: pages.length,
       pages,
       ...(missingPages.length > 0 ? { missingPages } : {}),
       message:
-        missingPages.length > 0
-          ? `Returned ${pages.length} of ${stored.totalPages} pages. Not found: ${missingPages.join(", ")}.`
-          : undefined,
+        pages.length === 0
+          ? "No page-indexed chunks found for the requested pages. Older documents may need re-uploading."
+          : missingPages.length > 0
+            ? `Returned ${pages.length} of ${totalPages} pages. Not found: ${missingPages.join(", ")}.`
+            : undefined,
     };
   },
 });
